@@ -54,4 +54,8 @@ cd web && npm install && npm run build   # build the site into web/dist
   suspended tenants; API/admin keys use plain SHA-256 (no pepper —
   changing this invalidates existing keys, owner decision needed);
   audit "append-only" is a code convention, not a DB-enforced rule;
-  `web/dist` is not built by CI or the Dockerfile.
+  `web/dist` was not built by CI or the Dockerfile — fixed in
+  Phase 3 (staged, needs owner approval + a real deploy check):
+  `.github/workflows/ci.yml` has a `web` job (Node 22, `npm ci`,
+  `npm run build`, verifies `web/dist`) and the `Dockerfile` has a
+  `node:22-slim` build stage copying `web/dist` into the Python image.
