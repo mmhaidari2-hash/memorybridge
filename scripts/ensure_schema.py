@@ -1,4 +1,25 @@
-"""Bring drifted Railway/Postgres schemas up to the current models."""
+"""Bring drifted Railway/Postgres schemas up to the current models.
+
+Contract (v0.4 consolidation, 2026-11-28):
+- repair() heals what it can prove: it creates missing tables
+  (``Base.metadata.create_all``) and adds a hardcoded list of missing
+  columns with backfills.
+- ``alembic_version`` is stamped ONLY when repair() itself built the
+  database from empty (no tables existed before repair). In that case
+  the schema was just built from the current models, which equal the
+  head migration schema, so stamping head is truthful.
+- repair() NEVER stamps a database that already had tables. That was
+  the v0.4 stamp bug: the old code stamped Alembic at head (0008)
+  without running any migration, which made a drifted database *look*
+  fully migrated while migration effects (notably the 0004 audit FK
+  change from CASCADE to RESTRICT) might never have been applied.
+- Migration state otherwise belongs to Alembic only: run
+  ``alembic upgrade head`` (docker-compose does this before uvicorn;
+  on Railway it must be run as a one-off command) so pending
+  migrations actually execute. If a healed database has tables but no
+  (or an old) alembic_version, verify the schema and stamp/upgrade
+  manually — repair() will not guess.
+"""
 
 from __future__ import annotations
 
@@ -31,6 +52,7 @@ def _head_revision() -> str:
 
 
 def _stamp(conn, revision: str) -> None:
+    """Write alembic_version. Call ONLY for a database repair() built from empty."""
     conn.execute(
         text(
             "CREATE TABLE IF NOT EXISTS alembic_version ("
@@ -75,7 +97,34 @@ def _add_col(conn, table: str, ddl: str) -> None:
     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {ddl}"))
 
 
+def _set_not_null(conn, table: str, column: str, is_pg: bool) -> None:
+    """Enforce NOT NULL after a backfill.
+
+    ``ALTER COLUMN ... SET NOT NULL`` is Postgres-only; SQLite cannot do
+    it without a table rebuild, which repair() must never attempt
+    implicitly. On non-Postgres dialects the column stays nullable and
+    the operator is warned to run ``alembic upgrade head`` instead.
+    """
+    if not is_pg:
+        logger.warning(
+            "skipping SET NOT NULL on %s.%s (non-Postgres dialect); "
+            "run `alembic upgrade head` to enforce it",
+            table,
+            column,
+        )
+        return
+    conn.execute(
+        text(f"ALTER TABLE {table} ALTER COLUMN {column} SET NOT NULL")
+    )
+
+
 def _repair_table_columns(conn) -> None:
+    # Postgres-only SQL (``::`` casts, ``ALTER COLUMN ... SET NOT NULL``)
+    # used to make this function raise on SQLite drifted databases.
+    # The statements below are written portably (CAST / trim) and the
+    # SET NOT NULL steps are Postgres-only, so repair() also completes
+    # on SQLite instead of aborting before create_all runs.
+    is_pg = conn.dialect.name == "postgresql"
     insp = inspect(conn)
     tables = set(insp.get_table_names())
 
@@ -85,15 +134,15 @@ def _repair_table_columns(conn) -> None:
             _add_col(conn, "tenants", "slug VARCHAR(100)")
             conn.execute(
                 text(
-                    "UPDATE tenants SET slug = 'tenant-' || substr(replace(id::text, '-', ''), 1, 8) "
-                    "WHERE slug IS NULL OR btrim(slug) = ''"
+                    "UPDATE tenants SET slug = 'tenant-' || substr(replace(CAST(id AS TEXT), '-', ''), 1, 8) "
+                    "WHERE slug IS NULL OR trim(slug) = ''"
                 )
             )
             conn.execute(
                 text("UPDATE tenants SET slug = 'default' WHERE id = :id"),
                 {"id": DEFAULT_TENANT_ID},
             )
-            conn.execute(text("ALTER TABLE tenants ALTER COLUMN slug SET NOT NULL"))
+            _set_not_null(conn, "tenants", "slug", is_pg)
             conn.execute(
                 text("CREATE UNIQUE INDEX IF NOT EXISTS ix_tenants_slug ON tenants (slug)")
             )
@@ -123,7 +172,7 @@ def _repair_table_columns(conn) -> None:
                 text("UPDATE users SET tenant_id = :tid WHERE tenant_id IS NULL"),
                 {"tid": DEFAULT_TENANT_ID},
             )
-            conn.execute(text("ALTER TABLE users ALTER COLUMN tenant_id SET NOT NULL"))
+            _set_not_null(conn, "users", "tenant_id", is_pg)
             conn.execute(
                 text("CREATE INDEX IF NOT EXISTS ix_users_tenant_id ON users (tenant_id)")
             )
@@ -138,9 +187,7 @@ def _repair_table_columns(conn) -> None:
                 ),
                 {"tid": DEFAULT_TENANT_ID},
             )
-            conn.execute(
-                text("ALTER TABLE memory_records ALTER COLUMN tenant_id SET NOT NULL")
-            )
+            _set_not_null(conn, "memory_records", "tenant_id", is_pg)
             conn.execute(
                 text(
                     "CREATE INDEX IF NOT EXISTS ix_memory_records_tenant_id "
@@ -169,16 +216,29 @@ def repair() -> None:
     engine = create_engine(url)
 
     with engine.begin() as conn:
+        # Snapshot before healing: a database that already has tables may
+        # be drifted, and stamping it would hide unapplied migrations.
+        had_tables = bool(inspect(conn).get_table_names())
         _repair_table_columns(conn)
 
     logger.info("create_all_missing_tables")
     Base.metadata.create_all(bind=engine)
 
-    head = _head_revision()
-    with engine.begin() as conn:
-        _stamp(conn, head)
-
-    logger.info("schema_repair_complete head=%s", head)
+    if not had_tables:
+        # Truthful stamp: this database was just built from the current
+        # models (== head schema), so head is its real migration state.
+        head = _head_revision()
+        with engine.begin() as conn:
+            _stamp(conn, head)
+        logger.info("schema_repair_complete head=%s (built from empty)", head)
+    else:
+        # Deliberately NO stamp: pending migrations (e.g. the 0004 audit
+        # FK change) must still run via `alembic upgrade head`.
+        logger.warning(
+            "schema_repair_complete: database already had tables, "
+            "alembic_version left untouched; run `alembic upgrade head` "
+            "to apply pending migrations"
+        )
 
 
 if __name__ == "__main__":
