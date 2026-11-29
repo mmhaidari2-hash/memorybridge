@@ -37,3 +37,29 @@ jobs:
 
       - name: Run tests
         run: pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: web
+      - name: Build site
+        run: npm run build
+        working-directory: web
+      # main.py serves web/dist (WEB_DIST = <repo>/web/dist). If this step
+      # fails, the deployed site falls back to a JSON message on "/".
+      - name: Verify dist
+        run: |
+          test -f web/dist/index.html
+          test -d web/dist/assets
+          test -f web/dist/favicon.svg
+          ls -la web/dist web/dist/assets
