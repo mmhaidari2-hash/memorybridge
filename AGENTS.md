@@ -50,12 +50,19 @@ cd web && npm install && npm run build   # build the site into web/dist
 
 ## Known gaps (do not claim these are done)
 
-- No backup/restore procedure yet; no `unsuspend` endpoint for
+- Backup/restore procedure exists (`scripts/backup.py` + `BACKUP.md`,
+  Phase 3): pg_dump/pg_restore for Postgres, JSON logical dump for
+  SQLite/dev. Restore only ever targets a scratch DB and refuses a
+  target with data unless `--force`; `alembic upgrade head` + schema
+  check run after every restore. Postgres path proven on a scratch
+  PostgreSQL 16 server in-VM (see BACKUP.md §5 + REPORT.md); a
+  backup from the *live* Railway DB is still untested — run the
+  staging drill first. No `unsuspend` endpoint for
   suspended tenants; API/admin keys use plain SHA-256 (no pepper —
   changing this invalidates existing keys, owner decision needed);
   audit "append-only" is a code convention, not a DB-enforced rule;
-  `web/dist` was not built by CI or the Dockerfile — fixed in
-  Phase 3 (staged, needs owner approval + a real deploy check):
+  `web/dist` is built by CI and the Dockerfile (Phase 3, merged
+  PR #13; a real deploy check is still pending):
   `.github/workflows/ci.yml` has a `web` job (Node 22, `npm ci`,
   `npm run build`, verifies `web/dist`) and the `Dockerfile` has a
   `node:22-slim` build stage copying `web/dist` into the Python image.
