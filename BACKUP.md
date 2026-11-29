@@ -3,11 +3,11 @@
 > **Status:** implemented in `scripts/backup.py` + `tests/test_backup_restore.py`.
 > The SQLite/JSON path is tested end-to-end in this repo (see «Test
 > evidence» below). **The real Postgres `pg_dump`/`pg_restore` path
-> has NOT yet been run against a live Postgres server in this
-> session** — it is code-reviewed and unit-tested for its command
-> construction, with an opt-in test, but the operator must run the
-> first real Postgres drill ( §5 ) before trusting it with the live
-> database. Nothing here ever touches the live Railway database.
+> was run end-to-end against a scratch PostgreSQL 16 server in this
+> session (2 tests passed, see §5)** — but it has NOT yet been run
+> against the live Railway database, so the operator must run the
+> §4 drill on staging first. Nothing here ever touches the live
+> Railway database.
 
 ## 1. What is backed up
 
@@ -189,3 +189,4 @@ Run in this VM on 2026-11-28 (full detail in `REPORT.md`):
   webhooks after a restore is a separate operational decision
   (idempotency keys in `stripe_webhook_events` prevent double
   processing).
+
