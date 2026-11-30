@@ -826,7 +826,14 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
             }}
           >
             <span className="memory-card-lock" aria-hidden="true">
-              {phase === "sealing" ? "◌" : "✦"}
+              {phase === "sealing" ? (
+                "◌"
+              ) : (
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <rect x="5" y="11" width="14" height="9" rx="2" />
+                  <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                </svg>
+              )}
             </span>
             <div>
               <p className="memory-card-text">“{stored.summary}”</p>
@@ -1222,7 +1229,6 @@ function Landing() {
         {/* ---------------- hero: the vault IS the product ---------------- */}
         <section className="hero" id="top">
           <div className="wrap">
-            <p className="kicker">Memory infrastructure for AI agents</p>
             <h1 className="hero-title">
               Store it once. <span className="seal-word">Recall it exactly.</span>
             </h1>
