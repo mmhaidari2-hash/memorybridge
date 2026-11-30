@@ -39,7 +39,7 @@ Never record secrets in evidence logs.
 - The webhook handles `checkout.session.completed`,
   `customer.subscription.updated`, `customer.subscription.deleted`,
   `invoice.payment_succeeded`, `invoice.payment_failed`.
-  `customer.subscription.created` is **ignored** by main (logged, no effect).
+  `customer.subscription.created` is **handled** by main — routed to the subscription handler, it activates entitlement when the subscription is `active`.
 
 > ⚠️ **Open decision — checkout.session.completed grants entitlement in
 > current main.** `handle_checkout_session_completed` sets the subscription
@@ -201,8 +201,7 @@ invoice.payment_succeeded
 invoice.payment_failed
 ```
 
-(`customer.subscription.created` is accepted by Stripe but ignored by
-MemoryBridge — subscribing to it is harmless and has no effect.)
+(`customer.subscription.created` is handled by MemoryBridge — subscribe to it so new subscriptions activate entitlement.)
 Copy that endpoint's signing secret (`whsec_...`) into staging as
 `STRIPE_WEBHOOK_SECRET`, redeploy/restart, then complete a real Test Mode
 subscription through MemoryBridge Checkout. Do not manually manufacture
