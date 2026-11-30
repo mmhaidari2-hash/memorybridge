@@ -584,7 +584,7 @@ input, select { font-family: inherit; }
 .dash-encryption dl { margin: 0; display: grid; gap: 8px; }
 .dash-encryption dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 0.9rem; }
 .dash-encryption dt { color: var(--muted); }
-.dash-encryption dd { margin: 0; font-weight: 600; text-align: right; }
+.dash-encryption dd { margin: 0; font-weight: 600; text-align: right; white-space: nowrap; }
 .dash-side-note { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 12px 4px 0; }
 
 /* dashboard nav is now buttons */

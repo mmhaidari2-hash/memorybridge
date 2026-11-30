@@ -76,7 +76,7 @@ const PLANS: Plan[] = [
     name: "Starter",
     price: "$49",
     blurb: "For products with real users.",
-    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", "Stripe checkout", "Everything in Free"],
+    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", "Automated card & invoice billing", "Everything in Free"],
     cta: "Choose Starter",
   },
   {
@@ -84,7 +84,7 @@ const PLANS: Plan[] = [
     name: "Growth",
     price: "$199",
     blurb: "For teams shipping AI to many customers.",
-    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", "Stripe checkout", "Highest quotas in the range"],
+    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", "Automated card & invoice billing", "Highest quotas in the range"],
     cta: "Choose Growth",
   },
 ];
@@ -1569,8 +1569,8 @@ function Landing() {
                     <dl>
                       <div><dt>In transit</dt><dd>TLS 1.3 (HTTPS)</dd></div>
                       <div><dt>At rest</dt><dd>AES-256-GCM + AAD</dd></div>
-                      <div><dt>Tenant Isolation</dt><dd>Enforced (Per-Tenant Keys)</dd></div>
-                      <div><dt>Audit Logging</dt><dd>Metadata Only (Zero Payload Storage)</dd></div>
+                      <div><dt>Tenant Isolation</dt><dd>Per-Tenant Keys</dd></div>
+                      <div><dt>Audit Logging</dt><dd>Metadata Only</dd></div>
                     </dl>
                     <p className="panel-label">Every record is sealed before it touches Postgres. Audit logs record access metadata only—never memory payloads.</p>
                   </aside>

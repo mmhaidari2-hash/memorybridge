@@ -255,24 +255,31 @@ export default function HeroScene() {
     ]);
     const bridge = new THREE.Group();
     const deckMat = glassMaterial(new THREE.Color("#a5f3fc"), 0.42);
-    const segGeo = new THREE.BoxGeometry(1, 0.3, 1.75);
-    const segPts = bridgeCurve.getSpacedPoints(12);
-    // Round 11: crisp edge lines on every deck segment + brighter rails so
-    // the glass bridge reads ultra-crisp on high-DPI screens.
-    const segEdges = edgeLines(segGeo, 0x7dd3fc, 0.75);
-    for (let i = 0; i < segPts.length - 1; i += 1) {
-      const a = segPts[i];
-      const b = segPts[i + 1];
-      const seg = new THREE.Mesh(segGeo, deckMat);
-      seg.position.copy(a).lerp(b, 0.5);
-      seg.scale.x = a.distanceTo(b) + 0.12;
-      seg.rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
-      const edges = segEdges.clone();
-      edges.position.copy(seg.position);
-      edges.scale.copy(seg.scale);
-      edges.rotation.copy(seg.rotation);
-      bridge.add(seg, edges);
-    }
+    // Round 12: ONE continuous extruded slab instead of 12 box segments —
+    // no visible joints/steps on the arch. The curve lies in the XY plane,
+    // so ExtrudeGeometry's Frenet frames map shape-X to the in-plane
+    // normal (0.3 slab thickness) and shape-Y to the binormal (1.75 deck
+    // width along world Z). A single EdgesGeometry with a 25° threshold
+    // keeps only the long rim edges crisp; the 64-step tessellation
+    // (~1° per step) stays invisible, so the arch reads as one sleek
+    // translucent curve.
+    const deckShape = new THREE.Shape();
+    deckShape.moveTo(-0.15, -0.875);
+    deckShape.lineTo(0.15, -0.875);
+    deckShape.lineTo(0.15, 0.875);
+    deckShape.lineTo(-0.15, 0.875);
+    deckShape.closePath();
+    const deckGeo = new THREE.ExtrudeGeometry(deckShape, {
+      extrudePath: bridgeCurve,
+      steps: 64,
+      bevelEnabled: false,
+    });
+    const deck = new THREE.Mesh(deckGeo, deckMat);
+    const deckEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(deckGeo, 25),
+      new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.75 }),
+    );
+    bridge.add(deck, deckEdges);
     // luminous rails along both deck edges
     const railMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 });
     [-0.82, 0.82].forEach((zOff) => {
@@ -287,8 +294,11 @@ export default function HeroScene() {
     // front-only plane would be backface-culled and invisible (round 9 bug).
     // Round 11: larger plane (2048px texture aspect), shifted left of the
     // vault glow so the pill-backed wordmark is crisp and fully unclipped.
+    // Round 12: plane aspect EXACTLY matches the 2048×360 texture aspect
+    // (4.4 × 360/2048 = 0.7734) — scaleX(1): the wordmark maps 1:1 with
+    // zero horizontal stretch.
     const deckLabel = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.4, 0.77),
+      new THREE.PlaneGeometry(4.4, (4.4 * 360) / 2048),
       new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0.98, depthWrite: false, side: THREE.DoubleSide }),
     );
     deckLabel.position.set(-0.15, 1.32, 0);
