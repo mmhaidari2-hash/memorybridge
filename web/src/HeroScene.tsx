@@ -4,16 +4,20 @@ import * as THREE from "three";
 /**
  * HeroScene — the owner's mockup hero, in WebGL (three.js).
  *
- * Holographic AI-agent node cubes on the left send luminous encrypted
- * packets across a translucent crystalline glass bridge into a glowing
- * layered MemoryBank vault cube (padlock glow) on the right.
+ * Round 9: the owner compared round 8 with his boxed sample and was
+ * right — our scene was too small and sparse. This version closes the
+ * gap: a BIG layered MemoryBank vault (largest object in the frame),
+ * a THICK curved glass bridge slab with a "MemoryBridge" deck label,
+ * FIVE glowing agent nodes, three visible packet-flow paths, a
+ * starfield, sprite glows and a ground-glow floor so the canvas
+ * actually fills its frame instead of floating in empty dark space.
  *
  * Perf guards (mandatory):
  * - devicePixelRatio capped at 2
  * - rendering pauses when the canvas is offscreen (IntersectionObserver)
  *   and when document.hidden
  * - prefers-reduced-motion renders one static frame only
- * - few dozen meshes max, no postprocessing chain
+ * - no postprocessing chain; glow comes from additive sprites
  * - everything disposed on unmount; if WebGL fails, a CSS 3D fallback
  *   renders instead (never a blank hero).
  */
@@ -40,6 +44,45 @@ function edgeLines(geo: THREE.BufferGeometry, color: number, opacity = 0.9): THR
   const edges = new THREE.EdgesGeometry(geo);
   const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
   return new THREE.LineSegments(edges, mat);
+}
+
+/** Soft white radial gradient — tinted per use via sprite/plane colour. */
+function makeGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.35, "rgba(255,255,255,0.45)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+/** The "MemoryBridge" wordmark painted on the bridge deck, sample-style. */
+function makeTextTexture(text: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 1024;
+  c.height = 192;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.font = "700 110px Inter, 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(224, 242, 254, 0.98)";
+    // dark halo so white text stays legible on the bright glass deck
+    ctx.shadowColor = "rgba(6, 9, 19, 0.9)";
+    ctx.shadowBlur = 12;
+    ctx.fillText(text, 512, 98);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  return tex;
 }
 
 function CssFallback() {
@@ -92,135 +135,295 @@ export default function HeroScene() {
     renderer.domElement.setAttribute("aria-hidden", "true");
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
-    camera.position.set(0, 1.6, 11.5);
-    camera.lookAt(0.6, 0.1, 0);
+    const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100);
+    const textures: THREE.Texture[] = [];
+    const glowTex = makeGlowTexture();
+    textures.push(glowTex);
+    const textTex = makeTextTexture("MemoryBridge");
+    textures.push(textTex);
 
     const world = new THREE.Group();
     scene.add(world);
 
-    scene.add(new THREE.AmbientLight(0x8fb8ff, 0.55));
-    const key = new THREE.DirectionalLight(0xffffff, 1.1);
+    scene.add(new THREE.AmbientLight(0x8fb8ff, 0.7));
+    const key = new THREE.DirectionalLight(0xffffff, 1.2);
     key.position.set(-4, 6, 6);
     scene.add(key);
-    const vaultLight = new THREE.PointLight(0x38bdf8, 30, 12, 1.8);
-    vaultLight.position.set(3.4, 0.4, 1.2);
+    const vaultLight = new THREE.PointLight(0x38bdf8, 42, 15, 1.8);
+    vaultLight.position.set(3.7, 0.9, 1.6);
     scene.add(vaultLight);
-    const agentLight = new THREE.PointLight(0x6366f1, 14, 10, 1.8);
-    agentLight.position.set(-3.4, 0.6, 1.2);
+    const agentLight = new THREE.PointLight(0x6366f1, 22, 12, 1.8);
+    agentLight.position.set(-4.3, 0.9, 1.6);
     scene.add(agentLight);
+    const bridgeLight = new THREE.PointLight(0x22d3ee, 14, 10, 1.8);
+    bridgeLight.position.set(0, 1.4, 1.4);
+    scene.add(bridgeLight);
 
-    // --- agent nodes: three small holographic glass cubes, left ---
+    // --- glow sprite helper (additive halo, no postprocessing) ---
+    function glowSprite(color: number, scale: number, opacity: number, x: number, y: number, z: number): THREE.Sprite {
+      const mat = new THREE.SpriteMaterial({
+        map: glowTex,
+        color,
+        transparent: true,
+        opacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const s = new THREE.Sprite(mat);
+      s.scale.set(scale, scale, 1);
+      s.position.set(x, y, z);
+      return s;
+    }
+
+    // --- agent nodes: FIVE glowing holographic glass cubes, left ---
     const nodeGeo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
-    const nodePositions: Array<[number, number, number]> = [
-      [-3.6, 0.9, -0.4],
-      [-3.0, -0.7, 0.5],
-      [-4.1, -0.1, 0.9],
+    const nodeSpecs: Array<{ pos: [number, number, number]; size: number; core: THREE.Color }> = [
+      { pos: [-4.9, 1.6, -0.2], size: 1.15, core: CYAN },
+      { pos: [-4.3, -0.7, 0.7], size: 1.05, core: INDIGO },
+      { pos: [-5.1, 0.2, 0.9], size: 0.95, core: CYAN },
+      { pos: [-3.3, 2.2, 0.3], size: 0.85, core: INDIGO },
+      { pos: [-3.6, -1.5, -0.4], size: 0.9, core: CYAN },
     ];
-    const nodes: THREE.Group[] = [];
-    nodePositions.forEach(([x, y, z], i) => {
+    const nodes: Array<{ g: THREE.Group; baseY: number; phase: number }> = [];
+    nodeSpecs.forEach((spec, i) => {
       const g = new THREE.Group();
       const core = new THREE.Mesh(
         new THREE.BoxGeometry(0.5, 0.5, 0.5),
-        new THREE.MeshBasicMaterial({ color: i === 1 ? INDIGO : CYAN, transparent: true, opacity: 0.85 }),
+        new THREE.MeshBasicMaterial({ color: spec.core, transparent: true, opacity: 0.9 }),
       );
-      const shell = new THREE.Mesh(nodeGeo, glassMaterial(GLASS, 0.28));
+      const shell = new THREE.Mesh(nodeGeo, glassMaterial(GLASS, 0.3));
       const edges = edgeLines(nodeGeo, 0x7dd3fc, 0.95);
       const base = new THREE.Mesh(
         new THREE.BoxGeometry(1.05, 0.08, 1.05),
         new THREE.MeshBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.9 }),
       );
       base.position.y = -0.55;
-      g.add(core, shell, edges, base);
-      g.position.set(x, y, z);
-      g.userData.phase = i * 2.1;
+      const halo = glowSprite(spec.core === CYAN ? 0x38bdf8 : 0x6366f1, 2.4, 0.4, 0, 0, -0.5);
+      g.add(core, shell, edges, base, halo);
+      g.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+      g.scale.setScalar(spec.size);
       world.add(g);
-      nodes.push(g);
+      nodes.push({ g, baseY: spec.pos[1], phase: i * 2.1 });
     });
 
-    // --- the glass bridge: an arched translucent slab, agents -> vault ---
+    // --- the glass bridge: a THICK arched slab, agents -> vault ---
+    const bridgeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-2.6, -0.55, 0),
+      new THREE.Vector3(-1.6, 0.15, 0),
+      new THREE.Vector3(-0.5, 0.85, 0),
+      new THREE.Vector3(0.6, 1.02, 0),
+      new THREE.Vector3(1.6, 0.72, 0),
+      new THREE.Vector3(2.35, 0.45, 0),
+    ]);
     const bridge = new THREE.Group();
-    const deckMat = glassMaterial(new THREE.Color("#a5f3fc"), 0.4);
-    const rampGeo = new THREE.BoxGeometry(2.6, 0.16, 1.15);
-    const leftRamp = new THREE.Mesh(rampGeo, deckMat);
-    leftRamp.position.set(-1.35, -0.35, 0);
-    leftRamp.rotation.z = 0.42;
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 1.15), deckMat);
-    deck.position.set(0.55, 0.62, 0);
-    const rightRamp = new THREE.Mesh(rampGeo, deckMat);
-    rightRamp.position.set(2.3, -0.1, 0);
-    rightRamp.rotation.z = -0.5;
-    const deckEdge = edgeLines(new THREE.BoxGeometry(2.4, 0.16, 1.15), 0x67e8f9, 0.7);
-    deckEdge.position.copy(deck.position);
-    const railMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 });
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.03, 0.03), railMat);
-    rail.position.set(0.45, 0.78, -0.55);
-    bridge.add(leftRamp, deck, rightRamp, deckEdge, rail);
+    const deckMat = glassMaterial(new THREE.Color("#a5f3fc"), 0.42);
+    const segGeo = new THREE.BoxGeometry(1, 0.3, 1.75);
+    const segPts = bridgeCurve.getSpacedPoints(12);
+    for (let i = 0; i < segPts.length - 1; i += 1) {
+      const a = segPts[i];
+      const b = segPts[i + 1];
+      const seg = new THREE.Mesh(segGeo, deckMat);
+      seg.position.copy(a).lerp(b, 0.5);
+      seg.scale.x = a.distanceTo(b) + 0.12;
+      seg.rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
+      bridge.add(seg);
+    }
+    // luminous rails along both deck edges
+    const railMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.65 });
+    [-0.82, 0.82].forEach((zOff) => {
+      const railCurve = new THREE.CatmullRomCurve3(
+        bridgeCurve.points.map((p) => new THREE.Vector3(p.x, p.y + 0.17, p.z + zOff)),
+      );
+      const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 40, 0.035, 6, false), railMat);
+      bridge.add(rail);
+    });
+    // "MemoryBridge" wordmark painted on the deck at the apex.
+    // DoubleSide: the camera sits slightly below the label's height, so a
+    // front-only plane would be backface-culled and invisible (round 9 bug).
+    const deckLabel = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.3, 0.62),
+      new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0.98, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    deckLabel.position.set(0.45, 1.25, 0);
+    deckLabel.rotation.set(-Math.PI / 2 + 0.3, 0, -0.06);
+    deckLabel.renderOrder = 2;
+    bridge.add(deckLabel);
+    // plinth grounding the bridge's agent-side end (it floated in round 8)
+    const bridgeBase = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.28, 2.1),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.95 }),
+    );
+    bridgeBase.position.set(-2.7, -1.78, 0);
+    const bridgeBaseEdges = edgeLines(new THREE.BoxGeometry(1.7, 0.28, 2.1), 0x38bdf8, 0.5);
+    bridgeBaseEdges.position.copy(bridgeBase.position);
+    bridge.add(bridgeBase, bridgeBaseEdges);
     world.add(bridge);
 
-    // --- MemoryBank vault: layered glass cube + glowing core + padlock ---
+    // --- MemoryBank vault: the LARGEST object — layered glass cube + padlock ---
     const vault = new THREE.Group();
-    const outerGeo = new THREE.BoxGeometry(2.1, 2.1, 2.1);
+    const vaultHalo = glowSprite(0x38bdf8, 6.5, 0.5, 0, 0.1, -1.1);
+    vault.add(vaultHalo);
+    const outerGeo = new THREE.BoxGeometry(3.0, 3.0, 3.0);
     const outer = new THREE.Mesh(outerGeo, glassMaterial(new THREE.Color("#c7d2fe"), 0.22));
     const outerEdges = edgeLines(outerGeo, 0x38bdf8, 1);
-    const midGeo = new THREE.BoxGeometry(1.55, 1.55, 1.55);
+    const midGeo = new THREE.BoxGeometry(2.35, 2.35, 2.35);
     const mid = new THREE.Mesh(midGeo, glassMaterial(INDIGO, 0.3));
+    const midEdges = edgeLines(midGeo, 0x818cf8, 0.55);
     const core = new THREE.Mesh(
-      new THREE.BoxGeometry(0.95, 0.95, 0.95),
-      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9 }),
+      new THREE.BoxGeometry(1.25, 1.25, 1.25),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.8 }),
     );
+    // glowing ring on the vault face, sample-style
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.72, 0.05, 12, 48),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9 }),
+    );
+    ring.position.set(0, 0.05, 1.53);
     // padlock glow on the vault face: shackle (torus) + body (box)
     const lock = new THREE.Group();
     const shackle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.22, 0.055, 10, 24, Math.PI),
+      new THREE.TorusGeometry(0.34, 0.07, 10, 24, Math.PI),
       new THREE.MeshBasicMaterial({ color: 0xe0f2fe }),
     );
-    shackle.position.y = 0.18;
+    shackle.position.y = 0.3;
     const lockBody = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.36, 0.1),
+      new THREE.BoxGeometry(0.66, 0.55, 0.12),
       new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.95 }),
     );
     const keyhole = new THREE.Mesh(
-      new THREE.CircleGeometry(0.045, 16),
+      new THREE.CircleGeometry(0.07, 16),
       new THREE.MeshBasicMaterial({ color: 0x060913 }),
     );
-    keyhole.position.set(0, -0.02, 0.06);
+    keyhole.position.set(0, -0.02, 0.07);
     lock.add(shackle, lockBody, keyhole);
-    lock.position.set(0, 0.05, 1.12);
-    vault.add(outer, outerEdges, mid, core, lock);
-    vault.position.set(3.6, 0.35, 0);
+    lock.position.set(0, 0.05, 1.56);
+    // dark plinth under the vault, sample-style
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(3.4, 0.22, 3.4),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.95 }),
+    );
+    plinth.position.y = -1.62;
+    const plinthEdges = edgeLines(new THREE.BoxGeometry(3.4, 0.22, 3.4), 0x38bdf8, 0.6);
+    plinthEdges.position.y = -1.62;
+    vault.add(outer, outerEdges, mid, midEdges, core, ring, lock, plinth, plinthEdges);
+    vault.position.set(3.7, 0.6, 0);
     world.add(vault);
 
-    // --- encrypted packets: luminous dots flowing agents -> vault ---
-    const path = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-3.4, 0.5, 0.6),
-      new THREE.Vector3(-1.8, -0.1, 0.3),
-      new THREE.Vector3(0.2, 0.72, 0),
-      new THREE.Vector3(1.9, 0.45, -0.2),
-      new THREE.Vector3(2.9, 0.35, 0.4),
-    ]);
-    const packetGeo = new THREE.SphereGeometry(0.07, 10, 10);
-    const packetMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
-    const packets: THREE.Mesh[] = [];
-    for (let i = 0; i < 9; i += 1) {
-      const p = new THREE.Mesh(packetGeo, packetMat);
-      p.userData.offset = i / 9;
-      world.add(p);
-      packets.push(p);
-    }
-    // faint flow line along the path
-    const flowLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(path.getPoints(60)),
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 }),
-    );
-    world.add(flowLine);
+    // --- encrypted packets: luminous dots + glow, on three flow paths ---
+    const packetGeo = new THREE.SphereGeometry(0.075, 10, 10);
+    const packetMatCyan = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+    const packetMatIndigo = new THREE.MeshBasicMaterial({ color: 0xa5b4fc });
+    const glowMatCyan = new THREE.SpriteMaterial({
+      map: glowTex, color: 0x38bdf8, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const glowMatIndigo = new THREE.SpriteMaterial({
+      map: glowTex, color: 0x818cf8, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const paths: Array<{ curve: THREE.CatmullRomCurve3; count: number; mat: THREE.MeshBasicMaterial; glow: THREE.SpriteMaterial; speed: number }> = [
+      {
+        curve: new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-4.7, 1.35, 0.2),
+          new THREE.Vector3(-3.2, 0.5, 0.3),
+          new THREE.Vector3(-1.4, 0.6, 0.1),
+          new THREE.Vector3(0, 1.12, 0),
+          new THREE.Vector3(1.5, 0.85, -0.1),
+          new THREE.Vector3(2.25, 0.6, 0.15),
+        ]),
+        count: 16, mat: packetMatCyan, glow: glowMatCyan, speed: 0.09,
+      },
+      {
+        curve: new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-4.1, -1.15, 0.5),
+          new THREE.Vector3(-2.2, -0.95, 0.4),
+          new THREE.Vector3(-0.2, -0.55, 0.2),
+          new THREE.Vector3(1.4, -0.2, 0.1),
+          new THREE.Vector3(2.2, 0.0, 0.2),
+        ]),
+        count: 8, mat: packetMatIndigo, glow: glowMatIndigo, speed: 0.07,
+      },
+      {
+        curve: new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-5.0, 0.35, 0.6),
+          new THREE.Vector3(-4.0, 0.45, 0.4),
+          new THREE.Vector3(-3.2, 0.5, 0.3),
+        ]),
+        count: 5, mat: packetMatIndigo, glow: glowMatIndigo, speed: 0.08,
+      },
+    ];
+    const packets: Array<{ mesh: THREE.Mesh; sprite: THREE.Sprite; path: (typeof paths)[number]; offset: number }> = [];
+    paths.forEach((path) => {
+      const flowLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(path.curve.getPoints(60)),
+        new THREE.LineBasicMaterial({ color: path.mat === packetMatCyan ? 0x38bdf8 : 0x6366f1, transparent: true, opacity: 0.35 }),
+      );
+      world.add(flowLine);
+      for (let i = 0; i < path.count; i += 1) {
+        const mesh = new THREE.Mesh(packetGeo, path.mat);
+        const sprite = new THREE.Sprite(path.glow);
+        sprite.scale.set(0.55, 0.55, 1);
+        world.add(mesh, sprite);
+        packets.push({ mesh, sprite, path, offset: i / path.count });
+      }
+    });
 
-    // --- faint architectural grid floor ---
-    const grid = new THREE.GridHelper(14, 28, 0x1e3a5f, 0x0f1e33);
+    // --- floating data chips along the bridge, sample-style ---
+    const chipGeo = new THREE.BoxGeometry(0.13, 0.13, 0.13);
+    const chipMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 });
+    const chips: Array<{ m: THREE.Mesh; base: THREE.Vector3; phase: number }> = [];
+    const mainCurve = paths[0].curve;
+    for (let i = 0; i < 10; i += 1) {
+      const u = (i + 0.5) / 10;
+      const p = mainCurve.getPointAt(u);
+      const chip = new THREE.Mesh(chipGeo, chipMat);
+      const base = new THREE.Vector3(
+        p.x + (Math.sin(i * 7.3) * 0.35),
+        p.y + 0.45 + Math.cos(i * 5.1) * 0.25,
+        p.z + (i % 2 === 0 ? 0.55 : -0.55),
+      );
+      chip.position.copy(base);
+      chip.rotation.set(i, i * 0.7, 0);
+      world.add(chip);
+      chips.push({ m: chip, base, phase: i * 1.3 });
+    }
+
+    // --- starfield: dense faint points so the frame never reads empty ---
+    const starCount = 450;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      starPos[i * 3] = -9 + Math.random() * 18;
+      starPos[i * 3 + 1] = -3 + Math.random() * 8;
+      starPos[i * 3 + 2] = -5 + Math.random() * 6;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+      color: 0x93c5fd, size: 0.07, transparent: true, opacity: 0.75,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+    }));
+    world.add(stars);
+
+    // --- faint architectural grid floor + ground glows ---
+    const grid = new THREE.GridHelper(18, 36, 0x2a5a8f, 0x102a4a);
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.35;
-    grid.position.y = -1.7;
+    (grid.material as THREE.Material).opacity = 0.5;
+    grid.position.y = -1.9;
     world.add(grid);
+    function groundGlow(color: number, w: number, d: number, opacity: number, x: number, z: number): THREE.Mesh {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({
+          map: glowTex, color, transparent: true, opacity,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }),
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, -1.88, z);
+      return m;
+    }
+    world.add(groundGlow(0x38bdf8, 8, 4.5, 0.4, 3.2, 0));
+    world.add(groundGlow(0x6366f1, 6, 3.5, 0.3, -4.2, 0));
 
     const clock = new THREE.Clock();
     let raf = 0;
@@ -237,18 +440,25 @@ export default function HeroScene() {
       world.rotation.y += (targetRY + Math.sin(t * 0.12) * 0.12 + scrollTilt * 0.4 - world.rotation.y) * 0.06;
       world.rotation.x += (targetRX - scrollTilt * 0.25 - world.rotation.x) * 0.06;
       nodes.forEach((n, i) => {
-        n.position.y += Math.sin(t * 0.9 + n.userData.phase as number) * 0.0012;
-        n.rotation.y = t * 0.25 + i;
+        n.g.position.y = n.baseY + Math.sin(t * 0.9 + n.phase) * 0.07;
+        n.g.rotation.y = t * 0.25 + i;
       });
       vault.rotation.y = Math.sin(t * 0.2) * 0.08;
       core.scale.setScalar(1 + Math.sin(t * 1.6) * 0.05);
-      vaultLight.intensity = 28 + Math.sin(t * 1.6) * 5;
+      vaultLight.intensity = 40 + Math.sin(t * 1.6) * 6;
+      stars.rotation.y = t * 0.008;
+      chips.forEach((c) => {
+        c.m.position.y = c.base.y + Math.sin(t * 0.8 + c.phase) * 0.08;
+        c.m.rotation.y += 0.004;
+        c.m.rotation.x += 0.002;
+      });
       packets.forEach((p) => {
-        const u = ((t * 0.09 + (p.userData.offset as number)) % 1 + 1) % 1;
-        const pos = path.getPointAt(u);
-        p.position.copy(pos);
+        const u = ((t * p.path.speed + p.offset) % 1 + 1) % 1;
+        const pos = p.path.curve.getPointAt(u);
+        p.mesh.position.copy(pos);
+        p.sprite.position.copy(pos);
         const s = 0.7 + 0.6 * Math.sin(u * Math.PI);
-        p.scale.setScalar(s);
+        p.mesh.scale.setScalar(s);
       });
       renderer.render(scene, camera);
     }
@@ -269,10 +479,17 @@ export default function HeroScene() {
       raf = 0;
     }
 
+    // Fit the whole scene (x -5.7..5.3, y -2.2..2.9) into the frame at any aspect.
     function resize() {
       const w = container.clientWidth || 1;
       const h = container.clientHeight || 1;
-      camera.aspect = w / h;
+      const aspect = w / h;
+      camera.aspect = aspect;
+      const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+      const dist =
+        Math.max(2.6 / Math.tan(halfFov), 5.5 / (Math.tan(halfFov) * aspect)) * 1.03;
+      camera.position.set(-0.2, 1.15, dist);
+      camera.lookAt(0, 0.3, 0);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
     }
@@ -326,12 +543,13 @@ export default function HeroScene() {
       mount.removeEventListener("pointermove", onPointer);
       mount.removeEventListener("pointerleave", onPointerLeave);
       scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments) {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.LineSegments || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
           obj.geometry.dispose();
           const mat = obj.material as THREE.Material | THREE.Material[];
           (Array.isArray(mat) ? mat : [mat]).forEach((m) => m.dispose());
         }
       });
+      textures.forEach((tx) => tx.dispose());
       renderer.dispose();
       if (renderer.domElement.parentElement === container) container.removeChild(renderer.domElement);
     };

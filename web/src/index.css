@@ -165,7 +165,7 @@ input, select { font-family: inherit; }
 }
 .hero-proof strong { display: block; font-size: 0.98rem; color: var(--text); }
 .hero-proof span { font-size: 0.78rem; color: var(--muted-2); line-height: 1.35; display: block; margin-top: 2px; }
-.hero-visual { position: relative; min-height: 420px; }
+.hero-visual { position: relative; min-height: 520px; }
 .hero-canvas { position: absolute; inset: 0; border-radius: var(--radius); overflow: hidden; }
 .hero-canvas canvas { width: 100% !important; height: 100% !important; display: block; }
 .hero-visual-labels {
@@ -198,7 +198,7 @@ input, select { font-family: inherit; }
 .css3d-packet.p3 { top: 20px; left: 140px; animation-delay: 1.6s; }
 @keyframes pkt { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
 .css3d-vault {
-  width: 110px; height: 110px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  width: 140px; height: 140px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
   background: linear-gradient(135deg, rgba(99, 102, 241, 0.4), rgba(56, 189, 248, 0.25));
   border: 1px solid rgba(125, 211, 252, 0.8);
   box-shadow: 0 0 40px rgba(56, 189, 248, 0.45), inset 0 0 30px rgba(56, 189, 248, 0.25);
@@ -222,7 +222,7 @@ input, select { font-family: inherit; }
   background: linear-gradient(90deg, transparent, var(--cyan), var(--indigo), transparent);
   opacity: 0.9;
 }
-.feature-icon { display: block; width: 64px; height: 64px; margin-bottom: 18px; filter: drop-shadow(0 6px 18px rgba(56, 189, 248, 0.35)); }
+.feature-icon { display: block; width: 64px; height: 64px; margin-bottom: 18px; filter: drop-shadow(0 6px 18px rgba(56, 189, 248, 0.35)); background: radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.28), rgba(99, 102, 241, 0.1) 55%, transparent 78%); border-radius: 18px; }
 .feature-icon svg { width: 100%; height: 100%; }
 .feature-card h3 { font-size: 1.12rem; margin-bottom: 8px; }
 .feature-card p { color: var(--muted); font-size: 0.94rem; }
@@ -396,6 +396,59 @@ input, select { font-family: inherit; }
 .inspector-row:last-of-type { border-bottom: 0; }
 .inspector-row span:first-child { color: var(--muted); min-width: 110px; }
 .inspector-row code { color: var(--cyan-soft); }
+
+/* ---------------- sample-data badge (prominent, amber — never a footnote) ---------------- */
+.sample-badge {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fcd34d; font-weight: 600; font-size: 0.92rem; line-height: 1.5;
+  border-radius: 12px; padding: 12px 16px; margin: 0 0 18px;
+}
+.sample-badge-sm { font-size: 0.85rem; padding: 9px 13px; margin-bottom: 14px; }
+
+/* ---------------- dashboard metrics + bottom row ---------------- */
+.dash-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.dash-metric {
+  border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+  background: rgba(2, 6, 23, 0.45);
+}
+.dash-metric span { display: block; font-size: 0.8rem; color: var(--muted); }
+.dash-metric strong { display: block; font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; margin-top: 4px; }
+.dash-metric strong em { font-style: normal; font-size: 0.95rem; color: var(--muted); font-weight: 600; }
+.dash-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+.dash-encryption {
+  border: 1px solid rgba(56, 189, 248, 0.4); border-radius: var(--radius); padding: 18px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.12), rgba(99, 102, 241, 0.06));
+  box-shadow: 0 0 32px rgba(56, 189, 248, 0.18);
+}
+.dash-encryption h4 { margin-bottom: 10px; }
+.enc-active { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--green); margin-bottom: 12px; }
+.dash-encryption dl { margin: 0; display: grid; gap: 8px; }
+.dash-encryption dl div { display: flex; justify-content: space-between; gap: 12px; font-size: 0.9rem; }
+.dash-encryption dt { color: var(--muted); }
+.dash-encryption dd { margin: 0; font-weight: 600; text-align: right; }
+.dash-side-note { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 12px 4px 0; }
+
+/* dashboard nav is now buttons */
+button.dash-nav { background: none; border: 1px solid transparent; font: inherit; text-align: left; cursor: pointer; width: 100%; }
+button.dash-nav:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+
+/* node-map flow + hover */
+@keyframes dashmove { to { stroke-dashoffset: -8; } }
+.dash-flow { animation: dashmove 1.2s linear infinite; }
+.dash-diagram .dash-node:hover rect { stroke-width: 2.2; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.7)); }
+
+/* ---------------- info pages (terms / privacy / security / status) ---------------- */
+.info-page { padding-top: 110px; }
+.info-page h2 { margin-bottom: 8px; }
+.info-section { margin-top: 28px; }
+.info-section h3 { font-size: 1.15rem; margin-bottom: 8px; }
+.info-section p { color: var(--muted); line-height: 1.65; }
+.info-back { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); }
+
+/* ---------------- sign-in sheet ---------------- */
+.signin-steps { margin: 0 0 20px 20px; color: var(--muted); line-height: 1.65; display: grid; gap: 10px; }
+.signin-steps strong { color: var(--text); }
 
 /* ---------------- quick start ---------------- */
 .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 32px; }
@@ -587,11 +640,13 @@ input, select { font-family: inherit; }
   }
   .nav-links.is-open { display: flex; }
   .nav-menu-btn { display: block; }
-  .nav .btn-sm { display: none; }
+  .nav .btn-glow.btn-sm { display: none; }
   .feature-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-visual { min-height: 320px; }
   .dash-panel { grid-template-columns: minmax(0, 1fr); }
   .dash-side { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
+  .dash-metrics { grid-template-columns: repeat(2, 1fr); }
+  .dash-bottom { grid-template-columns: minmax(0, 1fr); }
   .glass-panel { padding: 20px; }
   .audit-table-wrap { overflow-x: auto; }
   .audit-table { min-width: 560px; }
@@ -600,5 +655,5 @@ input, select { font-family: inherit; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .js .reveal { opacity: 1; transform: none; transition: none; }
-  .pipeline-packet, .css3d-packet, .term-cursor { animation: none; }
+  .pipeline-packet, .css3d-packet, .term-cursor, .dash-flow { animation: none; }
 }

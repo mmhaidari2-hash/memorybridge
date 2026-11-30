@@ -7,23 +7,35 @@ import { apiUrl } from "./api";
 const HeroScene = lazy(() => import("./HeroScene"));
 
 /**
- * MemoryBridge marketing site — ROUND 8.
+ * MemoryBridge marketing site — ROUND 9.
  *
  * Rebuilt from the owner's own mockups (redesign8-samples/): dark obsidian
  * glass, Three.js hero (agent nodes → glass bridge → MemoryBank vault),
  * architecture pipeline, docs/security, quick start, connect & release.
+ * Round 9: hero scene rebuilt to match the owner's boxed sample (bigger
+ * vault, thick arched bridge, 5 nodes, starfield); full footer with legal
+ * pages (Terms / Privacy / Security disclosure, draft-pending-review),
+ * System Status from the real /health endpoint, API-key sign-in explainer,
+ * and the 6-part Agent Management Dashboard (metrics strip, node map,
+ * memory inspector, encryption status, management sidebar).
  *
  * Honesty rules enforced here (see AGENTS.md + round-8 brief):
  * - Plans are Free / Starter / Growth — $0 / $49 / $199 (mockups said
  *   Pro / Enterprise; those names do not exist in the code).
  * - No SOC 2 / GDPR badges or certification claims — none exist.
- * - No invented stats: every dashboard/audit panel is labelled
- *   "Product preview — sample data".
+ * - No invented stats: dashboard numbers (438 agents, 293 ms, 3.25k rows,
+ *   10 sessions) are labelled PROMINENTLY "Sample data — illustrative
+ *   only" on the metrics strip and on the inspector table.
  * - No semantic/vector search: recall is exact, by session token.
  *   Feature 3 is "Exact Recall & Provenance".
  * - No `pip install memorybridge`: the Python client is
  *   memorybridge_client.py in the repo.
  * - "Append-only" is a code convention, not a DB-enforced rule.
+ * - Mockup text is layout/style only, never a text source (its AI-render
+ *   gibberish — "$96mo", "AES-258", "Retriving", "Commpleted" — is never
+ *   copied). All copy comes from the real code/docs.
+ * - No uptime percentage is published anywhere: v0.4 runs no
+ *   status-history service, and none is invented.
  */
 
 type PlanId = "free" | "starter" | "growth";
@@ -634,6 +646,35 @@ function TerminalPanel() {
   );
 }
 
+/* ---------------- Agent dashboard: sample metrics + inspector rows ----------------
+   The numbers below are the mockup's invented figures (438 agents, 293 ms,
+   3.25k rows, 10 sessions). They are shown ONLY with the prominent
+   "Sample data — illustrative only" badge on the metrics strip and on the
+   inspector table — never as real measurements. */
+const DASH_NAV: Array<{ label: string; icon: string; blurb: string }> = [
+  { label: "Overview", icon: "▦", blurb: "The whole tenant at a glance — agents, clusters and keys." },
+  { label: "Agents", icon: "◉", blurb: "Every agent that holds a key for this tenant." },
+  { label: "Memory Clusters", icon: "▤", blurb: "Isolated Postgres stores — one per tenant, never shared." },
+  { label: "API Keys", icon: "⚿", blurb: "Durable, revocable, rotatable. v1 plain SHA-256, v2 peppered." },
+  { label: "Billing", icon: "▦", blurb: "Plan, usage counters and Stripe checkout — 402, never a surprise bill." },
+  { label: "Settings", icon: "⚙", blurb: "Tenant slug, suspension and key rotation." },
+];
+
+const DASH_METRICS: Array<{ label: string; value: string; unit?: string }> = [
+  { label: "Total Managed Agents", value: "438" },
+  { label: "Memory Retrieve Speed", value: "293", unit: "ms" },
+  { label: "Encrypted Database Rows", value: "3.25k" },
+  { label: "Active Sessions", value: "10" },
+];
+
+const INSPECTOR_ROWS: Array<{ session: string; type: string; status: string; time: string }> = [
+  { session: "sess_9f2c…e71a", type: "Memory / Stored", status: "Stored", time: "2026-11-30 10:02:11Z" },
+  { session: "sess_9f2c…e71a", type: "Memory / Updated", status: "Updated", time: "2026-11-30 10:04:37Z" },
+  { session: "sess_41bd…09c3", type: "Memory / Retrieved", status: "Retrieved", time: "2026-11-30 10:05:02Z" },
+  { session: "sess_77aa…c204", type: "Memory / Stored", status: "Stored", time: "2026-11-30 10:06:48Z" },
+  { session: "sess_41bd…09c3", type: "Memory / Retrieved", status: "Retrieved", time: "2026-11-30 10:07:19Z" },
+];
+
 /* ---------------- Agent dashboard diagram (sample data, labelled) ---------------- */
 function DashboardDiagram() {
   return (
@@ -650,8 +691,8 @@ function DashboardDiagram() {
           { x: 60, y: 110 },
           { x: 60, y: 180 },
         ].map((n, i) => (
-          <g key={i}>
-            <path d={`M${n.x + 34} ${n.y} C 180 ${n.y}, 200 110, 266 110`} stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+          <g key={i} className="dash-node">
+            <path className="dash-flow" d={`M${n.x + 34} ${n.y} C 180 ${n.y}, 200 110, 266 110`} stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
             <rect x={n.x - 26} y={n.y - 22} width="52" height="44" rx="10" fill="rgba(56,189,248,0.12)" stroke="#38BDF8" strokeWidth="1.2" />
             <circle cx={n.x} cy={n.y - 4} r="7" stroke="#7DD3FC" strokeWidth="1.6" />
             <path d={`M${n.x - 8} ${n.y + 12}h16`} stroke="#7DD3FC" strokeWidth="1.6" strokeLinecap="round" />
@@ -659,9 +700,9 @@ function DashboardDiagram() {
         ))}
         <rect x="266" y="88" width="52" height="44" rx="10" fill="rgba(99,102,241,0.16)" stroke="#818CF8" strokeWidth="1.2" />
         <path d="M278 100l6 6-6 6M296 100l-6 6 6 6" stroke="#C7D2FE" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M318 110h42" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
-        <path d="M318 110 C 340 60, 350 40, 386 40" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
-        <path d="M318 110 C 340 170, 350 180, 386 180" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+        <path className="dash-flow" d="M318 110h42" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+        <path className="dash-flow" d="M318 110 C 340 60, 350 40, 386 40" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+        <path className="dash-flow" d="M318 110 C 340 170, 350 180, 386 180" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
         {[
           { x: 386, y: 40 },
           { x: 386, y: 110 },
@@ -682,13 +723,290 @@ function DashboardDiagram() {
   );
 }
 
+type InfoPageId = "terms" | "privacy" | "security" | "status";
+
+function pageFromHash(): InfoPageId | null {
+  const h = typeof window !== "undefined" ? window.location.hash : "";
+  if (h === "#/terms") return "terms";
+  if (h === "#/privacy") return "privacy";
+  if (h === "#/security") return "security";
+  if (h === "#/status") return "status";
+  return null;
+}
+
+function InfoSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="info-section">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/* ---------------- Legal / status pages (hash-routed, web-only) ----------------
+   The server has no catch-all route for /terms etc. (main.py serves only
+   /, /billing/*, /favicon.svg), so these pages live at #/terms, #/privacy,
+   #/security and #/status. Every page states its real status; the legal
+   pages are short drafts pending legal review — no invented guarantees,
+   no certifications, no uptime percentage. */
+function InfoPage({ page }: { page: InfoPageId }) {
+  const titles: Record<InfoPageId, { kicker: string; title: string; draft: boolean }> = {
+    terms: { kicker: "Legal", title: "Terms of Service", draft: true },
+    privacy: { kicker: "Legal", title: "Privacy Policy", draft: true },
+    security: { kicker: "Legal", title: "Security Disclosure", draft: true },
+    status: { kicker: "Operations", title: "System Status", draft: false },
+  };
+  const meta = titles[page];
+  return (
+    <div className="site">
+      <header className="nav is-scrolled">
+        <a className="brand" href="#/">
+          <BrandMark />
+          MemoryBridge
+        </a>
+        <nav className="nav-links" aria-label="Main">
+          <a href="#features">Features</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#docs">Docs</a>
+        </nav>
+        <div className="nav-actions">
+          <a className="btn btn-glow btn-sm" href="#/">
+            Home
+          </a>
+        </div>
+      </header>
+      <main className="section info-page">
+        <div className="wrap" style={{ maxWidth: 760 }}>
+          <p className="kicker">{meta.kicker}</p>
+          <h2>{meta.title}</h2>
+          {meta.draft ? (
+            <p className="sample-badge" role="note">
+              ⚠ Draft — pending legal review. This is a short, honest draft, not a
+              substitute for legal advice. Do not rely on it as a finished contract.
+            </p>
+          ) : null}
+          {page === "terms" && (
+            <>
+              <p className="section-lead">
+                These terms cover use of the hosted MemoryBridge service (v0.4) —
+                encrypted memory persistence for AI agents through a versioned REST API.
+              </p>
+              <InfoSection title="1. The service">
+                <p>MemoryBridge stores, recalls and lists memory records for your agents. The service is provided as-is in v0.4.</p>
+              </InfoSection>
+              <InfoSection title="2. The software licence">
+                <p>
+                  The MemoryBridge software is licensed under the Business Source License 1.1
+                  (Licensor: Mohammad Mahdi Haidari). Your own production use is free; offering
+                  MemoryBridge as a hosted service to third parties requires a separate
+                  commercial agreement. Change Date 2030-11-30, Change License Apache 2.0.{" "}
+                  <a href={`${REPO_URL}/blob/main/LICENSE`}>Read the licence</a>.
+                </p>
+              </InfoSection>
+              <InfoSection title="3. Plans and payment">
+                <p>
+                  Free $0, Starter $49/month, Growth $199/month. Paid plans are billed through
+                  Stripe. Checkout alone does not activate a plan — entitlement starts only
+                  when the subscription itself is active.
+                </p>
+              </InfoSection>
+              <InfoSection title="4. No uptime promise">
+                <p>
+                  v0.4 carries no uptime SLA and no uptime percentage is published. The live{" "}
+                  <code>/health</code> endpoint is the honest status signal — see{" "}
+                  <a href="#/status">System Status</a>.
+                </p>
+              </InfoSection>
+              <InfoSection title="5. Your responsibilities">
+                <p>
+                  Keep your API keys secret. You are responsible for what your agents store
+                  and for complying with the law where you operate. Do not store credentials
+                  or payment data as memories.
+                </p>
+              </InfoSection>
+              <InfoSection title="6. Fair use and limits">
+                <p>
+                  Rate limit 120 requests per 60 seconds per tenant (429 + Retry-After). Over
+                  your plan quota the API answers 402. Abuse may lead to suspension.
+                </p>
+              </InfoSection>
+              <InfoSection title="7. Changes">
+                <p>These terms may change as the service matures; the draft status will be lifted after legal review.</p>
+              </InfoSection>
+            </>
+          )}
+          {page === "privacy" && (
+            <>
+              <p className="section-lead">
+                What we collect, what we encrypt, and what we never do with your data.
+              </p>
+              <InfoSection title="1. What we collect at signup">
+                <p>Company name, tenant slug and work email — the minimum needed to create a tenant and issue an API key.</p>
+              </InfoSection>
+              <InfoSection title="2. What your agents store">
+                <p>
+                  Memory records you send us: a summary, a stage and a session token. Records
+                  are encrypted at rest with AES-256-GCM and decrypted server-side when you
+                  recall them. This is not zero-knowledge: the service holds the keys that
+                  seal your records.
+                </p>
+              </InfoSection>
+              <InfoSection title="3. What we log">
+                <p>
+                  Every operation is written to an audit log: actor, action, outcome and
+                  request-id. Memory plaintext is never written to the audit log.
+                </p>
+              </InfoSection>
+              <InfoSection title="4. What we do not do">
+                <p>
+                  We do not sell your data. We do not run ads. The marketing site sets no
+                  tracking cookies; Stripe&apos;s checkout pages are governed by Stripe&apos;s
+                  own policy.
+                </p>
+              </InfoSection>
+              <InfoSection title="5. Retention and deletion">
+                <p>
+                  Audit logs are retained per plan. To request deletion of a tenant and its
+                  data, open an issue on the{" "}
+                  <a href={REPO_URL}>GitHub repository</a> — there is no self-serve delete
+                  in v0.4.
+                </p>
+              </InfoSection>
+              <InfoSection title="6. Where data lives">
+                <p>Cloud-managed tenants run on Railway (PostgreSQL). Self-hosted tenants keep their data on their own infrastructure.</p>
+              </InfoSection>
+            </>
+          )}
+          {page === "security" && (
+            <>
+              <p className="section-lead">
+                How to report a vulnerability, and what our security posture actually is —
+                without pretending to be certified.
+              </p>
+              <InfoSection title="1. Current posture">
+                <p>
+                  AES-256-GCM + AAD on every record; v2 service keys are peppered
+                  HMAC-SHA256 (v1 plain SHA-256 keys still verify); per-tenant logical and
+                  cryptographic isolation; tamper-evident audit logs; 120 requests per 60
+                  seconds per tenant.
+                </p>
+              </InfoSection>
+              <InfoSection title="2. What we are not">
+                <p>
+                  MemoryBridge is not SOC 2 certified and holds no GDPR certification.
+                  There is no bug-bounty program in v0.4. Do not present this page as a
+                  compliance certificate.
+                </p>
+              </InfoSection>
+              <InfoSection title="3. How to report">
+                <p>
+                  Report vulnerabilities through the process in{" "}
+                  <a href={`${REPO_URL}/blob/main/SECURITY.md`}>SECURITY.md</a> in the
+                  GitHub repository. Do not publish details before a fix is available.
+                </p>
+              </InfoSection>
+              <InfoSection title="4. What happens next">
+                <p>
+                  We triage reports, fix confirmed issues and disclose them in the
+                  repository. No fix timeline is promised in v0.4.
+                </p>
+              </InfoSection>
+            </>
+          )}
+          {page === "status" && (
+            <>
+              <p className="section-lead">
+                Live status, nothing more. This page asks the API&apos;s{" "}
+                <code>/health</code> endpoint from your browser.
+              </p>
+              <HealthCheck />
+              <InfoSection title="What this checks">
+                <p>
+                  <code>GET /health</code> must answer 200 <code>{"{\"status\":\"ok\"}"}</code>.
+                  If it answers, the API process is up and serving. If it does not, the API
+                  is unreachable from this browser — that can mean the service is down, or
+                  that your network blocks it.
+                </p>
+              </InfoSection>
+              <InfoSection title="What we do not publish">
+                <p>
+                  No uptime percentage, no history graph, no incident timeline. v0.4 runs no
+                  status-history service, and we will not invent one. When a real status
+                  history exists, it will appear here.
+                </p>
+              </InfoSection>
+              <InfoSection title="Links">
+                <p>
+                  <a href="/health">/health</a> · <a href="/docs">API reference</a> ·{" "}
+                  <a href={REPO_URL}>GitHub repository</a>
+                </p>
+              </InfoSection>
+            </>
+          )}
+          <p className="info-back">
+            <a href="#/">← Back to home</a>
+            {" · "}
+            <a href="#/terms">Terms</a>
+            {" · "}
+            <a href="#/privacy">Privacy</a>
+            {" · "}
+            <a href="#/security">Security Disclosure</a>
+            {" · "}
+            <a href="#/status">System Status</a>
+          </p>
+        </div>
+      </main>
+      <footer className="footer">
+        <div className="wrap">
+          <div className="footer-strip">
+            <span>STABILIZING COMMERCIAL v0.4</span>
+            <span className="footer-strip-sep">|</span>
+            <span>SECURELY CONNECTED</span>
+          </div>
+          <div className="footer-bottom">
+            <span>© {new Date().getFullYear()} MemoryBridge</span>
+            <span>BSL 1.1 — own production use free; hosted service for third parties needs a separate agreement.</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
 export default function App() {
+  const [info, setInfo] = useState<InfoPageId | null>(() =>
+    typeof window !== "undefined" ? pageFromHash() : null,
+  );
+
+  useEffect(() => {
+    function onHash() {
+      const p = pageFromHash();
+      setInfo(p);
+      if (p) {
+        window.scrollTo(0, 0);
+      } else {
+        const id = window.location.hash.slice(1);
+        if (id === "/" || id === "") {
+          window.scrollTo(0, 0);
+        } else {
+          // plain anchor (#pricing, #docs …): scroll after the landing renders
+          window.setTimeout(() => document.getElementById(id)?.scrollIntoView(), 60);
+        }
+      }
+    }
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   const path = typeof window !== "undefined" ? window.location.pathname : "/";
   if (path === "/billing/success") {
     return <BillingResult kind="success" />;
   }
   if (path === "/billing/cancel") {
     return <BillingResult kind="cancel" />;
+  }
+  if (info) {
+    return <InfoPage page={info} />;
   }
   return <Landing />;
 }
@@ -720,7 +1038,7 @@ function BillingResult({ kind }: { kind: "success" | "cancel" }) {
   );
 }
 
-type SheetKind = "signup" | "compare" | "api" | null;
+type SheetKind = "signup" | "compare" | "api" | "signin" | null;
 
 function Landing() {
   const [activePlan, setActivePlan] = useState<PlanId>("starter");
@@ -734,6 +1052,7 @@ function Landing() {
   const [result, setResult] = useState<SignupResult | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [dashNav, setDashNav] = useState("Overview");
 
   useEffect(() => {
     document.documentElement.classList.add("js");
@@ -829,6 +1148,9 @@ function Landing() {
           <a href="#docs" onClick={() => setMenuOpen(false)}>Docs</a>
         </nav>
         <div className="nav-actions">
+          <button type="button" className="btn btn-glass btn-sm" onClick={() => { setSheet("signin"); setMenuOpen(false); }}>
+            Sign in
+          </button>
           <button type="button" className="btn btn-glow btn-sm" onClick={() => openSignup("free")}>
             Get Started
           </button>
@@ -1114,33 +1436,87 @@ function Landing() {
             </p>
             <div className="dash-panel reveal">
               <div className="dash-side">
-                <span className="dash-nav is-active">▦ Overview</span>
-                <span className="dash-nav">◉ Agents</span>
-                <span className="dash-nav">▤ Memory Clusters</span>
-                <span className="dash-nav">⚿ API Keys</span>
-                <span className="dash-nav">▦ Billing</span>
-                <span className="dash-nav">⚙ Settings</span>
+                {DASH_NAV.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className={`dash-nav${dashNav === item.label ? " is-active" : ""}`}
+                    aria-pressed={dashNav === item.label}
+                    onClick={() => setDashNav(item.label)}
+                  >
+                    {item.icon} {item.label}
+                  </button>
+                ))}
+                <p className="dash-side-note">
+                  {DASH_NAV.find((item) => item.label === dashNav)?.blurb}
+                </p>
               </div>
               <div className="dash-main">
+                <p className="sample-badge" role="note">
+                  ⚠ Sample data — illustrative only. The numbers below (438 agents, 293 ms,
+                  3.25k rows, 10 sessions) are invented for this preview. They are not
+                  measurements of the live service.
+                </p>
+                <div className="dash-metrics" aria-label="Dashboard metrics (sample data)">
+                  {DASH_METRICS.map((m) => (
+                    <div className="dash-metric" key={m.label}>
+                      <span>{m.label}</span>
+                      <strong>{m.value}{m.unit ? <em> {m.unit}</em> : null}</strong>
+                    </div>
+                  ))}
+                </div>
                 <DashboardDiagram />
-                <div className="dash-inspector">
-                  <h4>Agent Memory Inspector</h4>
-                  <div className="inspector-row">
-                    <span>Active session</span>
-                    <code>sess_9f2c…e71a</code>
-                    <span className="audit-status ok">Retrieved</span>
+                <div className="dash-bottom">
+                  <div className="dash-inspector">
+                    <h4>Agent Memory Inspector</h4>
+                    <p className="sample-badge sample-badge-sm" role="note">
+                      ⚠ Sample data — illustrative only. These inspector rows are invented
+                      examples, not real sessions.
+                    </p>
+                    <div className="audit-table-wrap">
+                      <table className="audit-table">
+                        <thead>
+                          <tr><th>Session / Identity</th><th>Type</th><th>Status</th><th>Timestamp</th></tr>
+                        </thead>
+                        <tbody>
+                          {INSPECTOR_ROWS.map((row, i) => (
+                            <tr key={i}>
+                              <td><code>{row.session}</code></td>
+                              <td>{row.type}</td>
+                              <td><span className="audit-status ok">{row.status}</span></td>
+                              <td className="mono-dim">{row.time}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="inspector-row">
+                      <span>Active session</span>
+                      <code>sess_9f2c…e71a</code>
+                      <span className="audit-status ok">Retrieved</span>
+                    </div>
+                    <div className="inspector-row">
+                      <span>Stage</span>
+                      <code>onboarding</code>
+                      <span className="mono-dim">updated 2026-11-30 10:02:11Z</span>
+                    </div>
+                    <div className="inspector-row">
+                      <span>Summary</span>
+                      <span>“Prefers Farsi docs.”</span>
+                      <span className="mono-dim">exact recall · provenance attached</span>
+                    </div>
                   </div>
-                  <div className="inspector-row">
-                    <span>Stage</span>
-                    <code>onboarding</code>
-                    <span className="mono-dim">updated 2026-11-30 10:02:11Z</span>
-                  </div>
-                  <div className="inspector-row">
-                    <span>Summary</span>
-                    <span>“Prefers Farsi docs.”</span>
-                    <span className="mono-dim">exact recall · provenance attached</span>
-                  </div>
-                  <p className="panel-label">Product preview — sample data · key: SSL / AES-256 · key generation v2</p>
+                  <aside className="dash-encryption" aria-label="Encryption status">
+                    <h4>Encryption status</h4>
+                    <p className="enc-active"><span className="health-dot live" aria-hidden="true" /> Protection active</p>
+                    <dl>
+                      <div><dt>In transit</dt><dd>TLS (HTTPS)</dd></div>
+                      <div><dt>At rest</dt><dd>AES-256-GCM + AAD</dd></div>
+                      <div><dt>Key generation</dt><dd>v2 — peppered HMAC-SHA256</dd></div>
+                      <div><dt>Legacy keys</dt><dd>v1 plain SHA-256 — still verify</dd></div>
+                    </dl>
+                    <p className="panel-label">Every record is sealed before it touches Postgres. No plaintext memory is ever written to the audit log.</p>
+                  </aside>
                 </div>
               </div>
             </div>
@@ -1333,9 +1709,12 @@ function Landing() {
             <div className="footer-col">
               <h4>Legal</h4>
               <ul>
+                <li><a href="#/terms">Terms of Service</a></li>
+                <li><a href="#/privacy">Privacy Policy</a></li>
+                <li><a href="#/security">Security Disclosure</a></li>
+                <li><a href="#/status">System Status</a></li>
                 <li><a href={`${REPO_URL}/blob/main/LICENSE`}>Licence — BSL 1.1</a></li>
                 <li><a href={`${REPO_URL}/blob/main/SECURITY.md`}>Security policy</a></li>
-                <li><a href={`${REPO_URL}/blob/main/README.md`}>Documentation</a></li>
                 <li><a href="/health">/health</a></li>
               </ul>
             </div>
@@ -1441,6 +1820,38 @@ function Landing() {
             The hosted API lives at <code>{API_URL}</code>. <code>/health</code> answers
             200 when it is up; <code>/docs</code> is the full API reference.
           </p>
+        </Sheet>
+      )}
+
+      {sheet === "signin" && (
+        <Sheet title="Sign in — with your API key" onClose={() => setSheet(null)}>
+          <p>
+            MemoryBridge v0.4 has no username-and-password login, and no account
+            dashboard to log into. Your tenant is identified by its API key.
+          </p>
+          <ol className="signin-steps">
+            <li>
+              <strong>Sign up once</strong> — your API key is shown once, at signup.
+              Copy it then; it is never stored in plain text.
+            </li>
+            <li>
+              <strong>Send the key as a header</strong> on every request:{" "}
+              <code>X-MemoryBridge-Key: mbs_…</code>
+            </li>
+            <li>
+              <strong>Lost your key?</strong> There is no “forgot password”. Rotate it
+              instead: <code>POST /v1/admin/keys/{"{key_id}"}/rotate</code> revokes the
+              old key and issues a fresh v2 key.
+            </li>
+          </ol>
+          <div className="cta-row">
+            <button type="button" className="btn btn-glow" onClick={() => openSignup("free")}>
+              Create a tenant (free)
+            </button>
+            <a className="btn btn-glass" href="#docs" onClick={() => setSheet(null)}>
+              Read the API docs
+            </a>
+          </div>
         </Sheet>
       )}
     </div>
