@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import Lenis from "lenis";
 import { apiUrl } from "./api";
 
 type PlanId = "free" | "starter" | "growth";
@@ -138,83 +140,6 @@ function highlight(line: string, prefix: string): ReactNode[] {
   return out;
 }
 
-/* ---------------- hero terminal frames (real call shapes) ---------------- */
-
-type TermSpan = { text: string; cls?: string };
-type TermFrame = { title: string; lines: TermSpan[][] };
-
-const TERM_FRAMES: TermFrame[] = [
-  {
-    title: "store — encrypt before it hits Postgres",
-    lines: [
-      [{ text: "$ ", cls: "prompt" }, { text: "python", cls: "cmd" }],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: "from memorybridge_client import MemoryBridgeClient", cls: "cmd" },
-      ],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'mb = MemoryBridgeClient(API_URL, service_api_key="mb_live_…")', cls: "cmd" },
-      ],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'stored = mb.store(token, summary="Prefers Farsi docs.")', cls: "cmd" },
-      ],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'stored["session_token"]', cls: "cmd" },
-      ],
-      [{ text: "'ses_…'", cls: "str" }],
-      [
-        { text: "✓ stored · AES-256-GCM · tenant: acme · key v2", cls: "ok" },
-      ],
-    ],
-  },
-  {
-    title: "recall — decrypted for the right tenant only",
-    lines: [
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'memory = mb.recall(token, stored["session_token"])', cls: "cmd" },
-      ],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'memory["summary"]', cls: "cmd" },
-      ],
-      [{ text: "'Prefers Farsi docs.'", cls: "str" }],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'memory["stage"]', cls: "cmd" },
-      ],
-      [{ text: "'onboarding'", cls: "str" }],
-      [
-        { text: "✓ recalled · AAD: tenant + user · audit: memory.recall", cls: "ok" },
-      ],
-    ],
-  },
-  {
-    title: "update + delete — nothing is silently overwritten",
-    lines: [
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'mb.update(token, stored["session_token"],', cls: "cmd" },
-      ],
-      [
-        { text: "... ", cls: "dim" },
-        { text: '          summary="Concise Farsi docs preferred.")', cls: "cmd" },
-      ],
-      [
-        { text: ">>> ", cls: "prompt" },
-        { text: 'mb.delete(token, stored["session_token"])', cls: "cmd" },
-      ],
-      [{ text: "{'deleted': True, 'session_token': 'ses_…'}", cls: "str" }],
-      [
-        { text: "✓ update + delete audited · old value kept in the trail", cls: "ok" },
-      ],
-    ],
-  },
-];
-
 function slugify(value: string): string {
   return value
     .toLowerCase()
@@ -226,97 +151,170 @@ function slugify(value: string): string {
 function BrandMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#111417" />
-      <path d="M14 34c8-14 28-14 36 0" stroke="#2ee6a8" strokeWidth="4" strokeLinecap="round" />
-      <path d="M18 40c6-10 22-10 28 0" stroke="#f2f5f4" strokeWidth="3" strokeLinecap="round" opacity=".7" />
-      <circle cx="32" cy="24" r="4" fill="#2ee6a8" />
+      <rect width="64" height="64" rx="14" fill="#1b1a17" />
+      <path d="M14 34c8-14 28-14 36 0" stroke="#5b83f0" strokeWidth="4" strokeLinecap="round" />
+      <path d="M18 40c6-10 22-10 28 0" stroke="#faf9f6" strokeWidth="3" strokeLinecap="round" opacity=".7" />
+      <circle cx="32" cy="24" r="4" fill="#5b83f0" />
     </svg>
   );
 }
 
-export default function App() {
-  const path = typeof window !== "undefined" ? window.location.pathname : "/";
-  if (path === "/billing/success") {
-    return <BillingResult kind="success" />;
-  }
-  if (path === "/billing/cancel") {
-    return <BillingResult kind="cancel" />;
-  }
-  return <Landing />;
-}
+/* ---------------- motion: one cascade, Linear-style ----------------
+   Staggered scroll reveals only — opacity + translateY, ~100ms stagger,
+   expo easing. Lenis smooth-scroll base. Both MIT. Reduced motion
+   switches everything off (see index.css + the guards below). */
 
-function BillingResult({ kind }: { kind: "success" | "cancel" }) {
-  const ok = kind === "success";
+const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+function Reveal({
+  children,
+  delay = 0,
+  className,
+}: {
+  children: ReactNode;
+  delay?: number;
+  className?: string;
+}) {
+  const reduceMotion = useReducedMotion();
+  if (reduceMotion) {
+    return <div className={className}>{children}</div>;
+  }
   return (
-    <div className="site">
-      <main className="section result-page">
-        <div className="wrap" style={{ maxWidth: 640 }}>
-          <p className="eyebrow">{ok ? "Payment" : "Checkout"}</p>
-          <h2>{ok ? "Payment received." : "Checkout canceled."}</h2>
-          <p className="section-lead">
-            {ok
-              ? "Stripe confirmed the subscription. Your tenant plan upgrades automatically via webhook. Keep your API key safe."
-              : "No charge was made. You can return to pricing and try again anytime."}
-          </p>
-          <div className="cta-row" style={{ marginTop: "1.4rem" }}>
-            <a className="btn btn-accent" href="/#pricing">
-              Back to pricing
-            </a>
-            <a className="btn btn-ghost" href="/">
-              Home
-            </a>
-          </div>
-        </div>
-      </main>
-    </div>
+    <motion.div
+      className={className}
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "-80px" }}
+      transition={{ duration: 0.7, delay, ease: EASE }}
+    >
+      {children}
+    </motion.div>
   );
 }
 
-function HeroTerminal() {
-  const [frame, setFrame] = useState(0);
+function useLenis() {
+  const lenisRef = useRef<Lenis | null>(null);
   useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
-    const id = window.setInterval(() => setFrame((f) => (f + 1) % TERM_FRAMES.length), 3400);
-    return () => window.clearInterval(id);
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const lenis = new Lenis({ lerp: 0.1 });
+    lenisRef.current = lenis;
+    let raf = 0;
+    const loop = (time: number) => {
+      lenis.raf(time);
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement).closest('a[href^="#"]');
+      if (!anchor) return;
+      const id = anchor.getAttribute("href");
+      if (!id || id === "#") return;
+      const target = document.querySelector(id);
+      if (target) {
+        event.preventDefault();
+        lenis.scrollTo(target as HTMLElement, { offset: -72 });
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("click", onClick);
+      lenis.destroy();
+      lenisRef.current = null;
+    };
   }, []);
-  const current = TERM_FRAMES[frame];
+}
+
+/* ---------------- hero trace panel: one real job, end to end ----------------
+   Field shapes match the real API; values are illustrative and labelled so.
+   The code section below shows the real calls. */
+
+function TracePanel() {
   return (
-    <div className="terminal" aria-label="MemoryBridge API demo">
-      <div className="terminal-bar">
-        <span className="lights">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className="term-title">{current.title}</span>
-      </div>
-      <div className="terminal-body">
-        <div className="term-frame" key={frame}>
-          {current.lines.map((line, li) => (
-            <div className="term-line" key={li}>
-              {line.map((span, si) => (
-                <span key={si} className={span.cls}>
-                  {span.text}
-                </span>
-              ))}
-            </div>
-          ))}
-          <div className="term-line term-caret">
-            <span className="prompt">{">>> "}</span>
+    <div className="trace-stack" aria-label="Example memory trace">
+      <div className="trace-panel">
+        <div className="trace-head">
+          <h3>One memory, end to end</h3>
+          <span>Example trace</span>
+        </div>
+        <div className="trace-step">
+          <span className="state-dot stored" aria-hidden="true" />
+          <div>
+            <h4>
+              Stored — <code>POST /v1/memory/store</code>
+            </h4>
+            <p>
+              Summary <b>“Prefers Farsi docs.”</b>, stage <b>onboarding</b>. Encrypted with{" "}
+              <b>AES-256-GCM</b> before it touches Postgres.
+            </p>
+            <p className="trace-meta">
+              <span>
+                tenant <b>acme</b>
+              </span>
+              <span>
+                key <b>v2</b>
+              </span>
+              <span>2026-11-30 14:02:11 UTC</span>
+            </p>
           </div>
         </div>
-        <div className="term-status">
-          <span>
-            encryption <b>AES-256-GCM</b>
-          </span>
-          <span>
-            tenant <b>acme</b>
-          </span>
-          <span>
-            audit <b>append-only</b>
-          </span>
+        <div className="trace-step">
+          <span className="state-dot recalled" aria-hidden="true" />
+          <div>
+            <h4>
+              Recalled — <code>POST /v1/memory/recall</code>
+            </h4>
+            <p>
+              The same summary comes back, decrypted — only for the tenant that stored it. The
+              prompt carries <b>≈ 5 tokens</b> of recalled summary, not the whole history.
+            </p>
+            <p className="trace-meta">
+              <span>
+                AAD <b>tenant + user</b>
+              </span>
+              <span>
+                session <b>ses_…</b>
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="trace-step">
+          <span className="state-dot audited" aria-hidden="true" />
+          <div>
+            <h4>Audited — append-only trail</h4>
+            <p>
+              <b>memory.store</b> and <b>memory.recall</b> are both logged — action, outcome,
+              resource. No secrets, no memory bodies in the log.
+            </p>
+            <p className="trace-meta">
+              <span>
+                audit <b>memory.recall · success</b>
+              </span>
+            </p>
+          </div>
+        </div>
+        <div className="trace-foot">
+          <pre>
+            {"{\n"}
+            {"  "}
+            <span className="json-key">"session_token"</span>
+            {": "}
+            <span className="json-str">"ses_…"</span>
+            {",\n  "}
+            <span className="json-key">"stage"</span>
+            {": "}
+            <span className="json-str">"onboarding"</span>
+            {",\n  "}
+            <span className="json-key">"summary"</span>
+            {": "}
+            <span className="json-str">"Prefers Farsi docs."</span>
+            {"\n}"}
+          </pre>
+          <p className="trace-note">
+            Example trace — the field shapes match the real API; the values are illustrative.
+            The real calls are in the code section below.
+          </p>
         </div>
       </div>
     </div>
@@ -370,7 +368,46 @@ function CodeBlock() {
   );
 }
 
+export default function App() {
+  const path = typeof window !== "undefined" ? window.location.pathname : "/";
+  if (path === "/billing/success") {
+    return <BillingResult kind="success" />;
+  }
+  if (path === "/billing/cancel") {
+    return <BillingResult kind="cancel" />;
+  }
+  return <Landing />;
+}
+
+function BillingResult({ kind }: { kind: "success" | "cancel" }) {
+  const ok = kind === "success";
+  return (
+    <div className="site">
+      <main className="section result-page">
+        <div className="wrap" style={{ maxWidth: 640 }}>
+          <p className="eyebrow">{ok ? "Payment" : "Checkout"}</p>
+          <h2>{ok ? "Payment received." : "Checkout canceled."}</h2>
+          <p className="section-lead">
+            {ok
+              ? "Stripe confirmed the subscription. Your tenant plan upgrades automatically via webhook. Keep your API key safe."
+              : "No charge was made. You can return to pricing and try again anytime."}
+          </p>
+          <div className="cta-row" style={{ marginTop: "1.4rem" }}>
+            <a className="btn btn-accent" href="/#pricing">
+              Back to pricing
+            </a>
+            <a className="btn btn-ghost" href="/">
+              Home
+            </a>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 function Landing() {
+  useLenis();
   const [activePlan, setActivePlan] = useState<PlanId>("starter");
   const [stripeEnabled, setStripeEnabled] = useState(false);
   const [signupOpen, setSignupOpen] = useState(false);
@@ -453,14 +490,14 @@ function Landing() {
       </header>
 
       <main>
-        {/* ---------------- hero ---------------- */}
+        {/* ---------------- hero: one real job + one plain pain sentence ---------------- */}
         <section className="hero" id="top">
           <div className="wrap">
             <div className="hero-grid">
-              <div className="hero-copy-anim">
+              <Reveal>
                 <p className="eyebrow">Memory infrastructure for AI agents</p>
                 <h1>
-                  Your agents remember. <span className="accent-word">Securely.</span>
+                  Your agent answered from last month&apos;s context. <em>Now it won&apos;t.</em>
                 </h1>
                 <p className="hero-sub">
                   MemoryBridge is the encrypted memory layer for AI agents: store, recall, update
@@ -478,113 +515,135 @@ function Landing() {
                 <p className="hero-note">
                   <span className="dot">●</span> No card required for Free · Self-host or use the cloud
                 </p>
-              </div>
-              <HeroTerminal />
+                <div className="quickstart">
+                  <header>
+                    <span>Check the API is up</span>
+                    <span className="ok">200 OK</span>
+                  </header>
+                  <pre>
+                    <span className="prompt">$ </span>curl {API_URL}/health{"\n"}
+                    {`{"status":"ok"}`}
+                  </pre>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <TracePanel />
+              </Reveal>
             </div>
 
-            <div className="proof">
+            <Reveal className="proof">
               <div className="proof-item">
-                <strong>
-                  <span className="tick">✓</span> AES-256-GCM
-                </strong>
-                <span>Encryption with keys bound to tenant + user, versioned per record.</span>
+                <strong>256-bit</strong>
+                <span>AES-GCM encryption on every record, keys versioned per tenant.</span>
               </div>
               <div className="proof-item">
-                <strong>
-                  <span className="tick">✓</span> Tenant-isolated
-                </strong>
-                <span>Users and memories never cross tenant boundaries. Structural, not a filter.</span>
+                <strong>1</strong>
+                <span>Postgres. No graph database, no vector database, no cache stack.</span>
               </div>
               <div className="proof-item">
-                <strong>
-                  <span className="tick">✓</span> Append-only audit
-                </strong>
-                <span>Every store, recall, update, delete and list is logged — no secrets in logs.</span>
+                <strong>120</strong>
+                <span>Requests per 60 seconds, per authenticated key — then a 429, not a bill.</span>
               </div>
               <div className="proof-item">
-                <strong>
-                  <span className="tick">✓</span> HTTP 402 quotas
-                </strong>
-                <span>Usage is metered per tenant. Over quota, the API says so — and tells you to upgrade.</span>
+                <strong>0</strong>
+                <span>Secrets stored in the audit log. Actions and outcomes only, never bodies.</span>
               </div>
-            </div>
+            </Reveal>
           </div>
         </section>
 
         {/* ---------------- without / with ---------------- */}
         <section className="section" id="problem">
           <div className="wrap">
-            <p className="eyebrow">01 — The problem</p>
-            <h2>Agents that forget are expensive. Agents that remember badly are dangerous.</h2>
-            <p className="section-lead">
-              Every session starts from zero, so every call re-pays for old history — and a shared
-              store lets one customer's facts leak into another's answers.
-            </p>
-            <div className="compare">
-              <div className="compare-col without">
-                <h3>Without MemoryBridge</h3>
-                <ul>
-                  <li>Every session starts from zero — the agent re-reads the whole conversation.</li>
-                  <li>Context gets stuffed into every prompt; you pay for old history on every call.</li>
-                  <li>Facts leak across users — one shared store, no boundaries.</li>
-                  <li>Stale facts look current — nothing is versioned, nothing is audited.</li>
-                </ul>
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 01</span> — The problem
+              </p>
+              <h2>Agents that forget are expensive. Agents that remember badly are dangerous.</h2>
+              <p className="section-lead">
+                Every session starts from zero, so every call re-pays for old history — and a
+                shared store lets one customer&apos;s facts leak into another&apos;s answers.
+              </p>
+            </Reveal>
+            <Reveal delay={0.1}>
+              <div className="compare">
+                <div className="compare-col without">
+                  <h3>Without MemoryBridge</h3>
+                  <ul>
+                    <li>Every session starts from zero — the agent re-reads the whole conversation.</li>
+                    <li>Context gets stuffed into every prompt; you pay for old history on every call.</li>
+                    <li>Facts leak across users — one shared store, no boundaries.</li>
+                    <li>Stale facts look current — nothing is versioned, nothing is audited.</li>
+                  </ul>
+                </div>
+                <div className="compare-col with">
+                  <h3>With MemoryBridge</h3>
+                  <ul>
+                    <li>One call recalls the memory — encrypted, per tenant, per user.</li>
+                    <li>Store once, recall on demand — prompts carry what matters, not history.</li>
+                    <li>Tenant isolation is structural — users and memories never cross tenants.</li>
+                    <li>Every store, recall, update and delete lands in an append-only audit trail.</li>
+                  </ul>
+                </div>
               </div>
-              <div className="compare-col with">
-                <h3>With MemoryBridge</h3>
-                <ul>
-                  <li>One call recalls the memory — encrypted, per tenant, per user.</li>
-                  <li>Store once, recall on demand — prompts carry what matters, not history.</li>
-                  <li>Tenant isolation is structural — users and memories never cross tenants.</li>
-                  <li>Every store, recall, update and delete lands in an append-only audit trail.</li>
-                </ul>
-              </div>
-            </div>
+            </Reveal>
           </div>
         </section>
 
         {/* ---------------- how it works ---------------- */}
         <section className="section" id="how">
           <div className="wrap">
-            <p className="eyebrow">02 — How it works</p>
-            <h2>Store. Encrypt. Recall. Audit.</h2>
-            <p className="section-lead">
-              Four steps, one API. Your agent calls the same endpoints whether it runs on your
-              laptop or in production.
-            </p>
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 02</span> — How it works
+              </p>
+              <h2>Store. Encrypt. Recall. Audit.</h2>
+              <p className="section-lead">
+                Four steps, one API. Your agent calls the same endpoints whether it runs on your
+                laptop or in production.
+              </p>
+            </Reveal>
             <div className="steps">
-              <div className="step">
-                <p className="step-num">01</p>
-                <h3>Store</h3>
-                <p>
-                  <code>POST /v1/memory/store</code> saves a session summary for a user, under
-                  their tenant.
-                </p>
-              </div>
-              <div className="step">
-                <p className="step-num">02</p>
-                <h3>Encrypt</h3>
-                <p>
-                  The summary is encrypted with <code>AES-256-GCM</code> before it touches
-                  Postgres — AAD bound to tenant + user.
-                </p>
-              </div>
-              <div className="step">
-                <p className="step-num">03</p>
-                <h3>Recall</h3>
-                <p>
-                  <code>POST /v1/memory/recall</code> returns the decrypted summary — only for
-                  the tenant that stored it.
-                </p>
-              </div>
-              <div className="step">
-                <p className="step-num">04</p>
-                <h3>Audit</h3>
-                <p>
-                  Every operation writes an audit event — action, outcome, resource — with no
-                  secrets or memory bodies in the log.
-                </p>
-              </div>
+              <Reveal delay={0}>
+                <div className="step">
+                  <p className="step-num">01</p>
+                  <h3>Store</h3>
+                  <p>
+                    <code>POST /v1/memory/store</code> saves a session summary for a user, under
+                    their tenant.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="step">
+                  <p className="step-num">02</p>
+                  <h3>Encrypt</h3>
+                  <p>
+                    The summary is encrypted with <code>AES-256-GCM</code> before it touches
+                    Postgres — AAD bound to tenant + user.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.2}>
+                <div className="step">
+                  <p className="step-num">03</p>
+                  <h3>Recall</h3>
+                  <p>
+                    <code>POST /v1/memory/recall</code> returns the decrypted summary — only for
+                    the tenant that stored it.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.3}>
+                <div className="step">
+                  <p className="step-num">04</p>
+                  <h3>Audit</h3>
+                  <p>
+                    Every operation writes an audit event — action, outcome, resource — with no
+                    secrets or memory bodies in the log.
+                  </p>
+                </div>
+              </Reveal>
             </div>
           </div>
         </section>
@@ -592,412 +651,480 @@ function Landing() {
         {/* ---------------- code ---------------- */}
         <section className="section code-section" id="code">
           <div className="wrap">
-            <p className="eyebrow">03 — Quickstart</p>
-            <h2>From zero to a recalled memory in eleven lines.</h2>
-            <p className="section-lead">
-              The Python client is a thin wrapper over the versioned REST API. Same calls from
-              any language that can do HTTP.
-            </p>
-            <div className="code-grid">
-              <div>
-                <CodeBlock />
-                <ul className="code-points">
-                  <li>Service keys are durable, revocable and rotatable — one header, one tenant.</li>
-                  <li>
-                    Only hashes of user and session tokens are stored. Lose a session token and
-                    it cannot be recovered from the database.
-                  </li>
-                  <li>
-                    <code>update</code>, <code>delete</code> and <code>list_sessions</code> round
-                    out the same client.
-                  </li>
-                </ul>
-              </div>
-              <div className="response-panel">
-                <header>
-                  <span>POST /v1/memory/recall — response</span>
-                  <span className="status-200">200 OK</span>
-                </header>
-                <pre>
-                  {"{\n"}
-                  {"  "}
-                  <span className="json-key">"session_token"</span>
-                  {": "}
-                  <span className="json-str">"ses_…"</span>
-                  {",\n  "}
-                  <span className="json-key">"stage"</span>
-                  {": "}
-                  <span className="json-str">"onboarding"</span>
-                  {",\n  "}
-                  <span className="json-key">"summary"</span>
-                  {": "}
-                  <span className="json-str">"Prefers Farsi docs."</span>
-                  {"\n}"}
-                </pre>
-                <p className="response-note">
-                  The response is the proof: the memory you stored comes back, decrypted, for the
-                  tenant that stored it — and nothing else does.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ---------------- features ---------------- */}
-        <section className="section" id="product">
-          <div className="wrap">
-            <p className="eyebrow">04 — Product</p>
-            <h2>A persistence layer your agents can trust.</h2>
-            <p className="section-lead">
-              MemoryBridge sits behind your AI app: encrypted memory, tenant isolation, metered
-              billing and an audit trail — built in, not bolted on.
-            </p>
-            <div className="bento">
-              <div className="bento-card wide">
-                <p className="card-label">Encryption</p>
-                <h3>Encryption that binds to who it&apos;s for</h3>
-                <p>
-                  Every record is encrypted with AES-256-GCM. Additional authenticated data ties
-                  each ciphertext to its tenant and user, and encryption keys are versioned — so a
-                  record decrypted under the wrong tenant simply fails.
-                </p>
-                <div className="mini-log">
-                  <div>
-                    <span className="dim">audit · </span>memory.store <span className="ok">success</span>
-                    <span className="dim"> · tenant=acme · key=v2</span>
-                  </div>
-                  <div>
-                    <span className="dim">audit · </span>memory.recall <span className="ok">success</span>
-                    <span className="dim"> · tenant=acme · key=v2</span>
-                  </div>
-                  <div>
-                    <span className="dim">audit · </span>memory.recall <span className="deny">403</span>
-                    <span className="dim"> · tenant=other · denied</span>
-                  </div>
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 03</span> — Quickstart
+              </p>
+              <h2>From zero to a recalled memory in eleven lines.</h2>
+              <p className="section-lead">
+                The Python client is a thin wrapper over the versioned REST API. Same calls from
+                any language that can do HTTP.
+              </p>
+            </Reveal>
+            <Reveal delay={0.1}>
+              <div className="code-grid">
+                <div>
+                  <CodeBlock />
+                  <ul className="code-points">
+                    <li>Service keys are durable, revocable and rotatable — one header, one tenant.</li>
+                    <li>
+                      Only hashes of user and session tokens are stored. Lose a session token and
+                      it cannot be recovered from the database.
+                    </li>
+                    <li>
+                      <code>update</code>, <code>delete</code> and <code>list_sessions</code> round
+                      out the same client.
+                    </li>
+                  </ul>
+                </div>
+                <div className="response-panel">
+                  <header>
+                    <span>POST /v1/memory/recall — response</span>
+                    <span className="status-200">200 OK</span>
+                  </header>
+                  <pre>
+                    {"{\n"}
+                    {"  "}
+                    <span className="json-key">"session_token"</span>
+                    {": "}
+                    <span className="json-str">"ses_…"</span>
+                    {",\n  "}
+                    <span className="json-key">"stage"</span>
+                    {": "}
+                    <span className="json-str">"onboarding"</span>
+                    {",\n  "}
+                    <span className="json-key">"summary"</span>
+                    {": "}
+                    <span className="json-str">"Prefers Farsi docs."</span>
+                    {"\n}"}
+                  </pre>
+                  <p className="response-note">
+                    The response is the proof: the memory you stored comes back, decrypted, for the
+                    tenant that stored it — and nothing else does.
+                  </p>
                 </div>
               </div>
-              <div className="bento-card wide">
-                <p className="card-label">Isolation</p>
-                <h3>One tenant per customer, enforced everywhere</h3>
-                <p>
-                  Tenants, users and memories are scoped at the data layer. A service key can only
-                  ever see its own tenant — there is no cross-tenant query to get wrong.
-                </p>
-              </div>
-              <div className="bento-card">
-                <p className="card-label">Keys</p>
-                <h3>Keys you can revoke and rotate</h3>
-                <p>
-                  Durable service keys with HMAC-peppered hashes (v2), one-click revoke, and a
-                  rotate endpoint that issues a fresh key and kills the old one immediately.
-                </p>
-              </div>
-              <div className="bento-card">
-                <p className="card-label">Control</p>
-                <h3>Suspend a tenant, stop the leak</h3>
-                <p>
-                  A suspended tenant&apos;s keys stop working at once. Abuse, churn or a security
-                  incident — one call, no data deleted.
-                </p>
-              </div>
-              <div className="bento-card">
-                <p className="card-label">Billing</p>
-                <h3>Metered, with honest limits</h3>
-                <p>
-                  Every operation is counted against the tenant&apos;s plan. Over quota the API
-                  returns HTTP 402 with an upgrade hint — never a silent failure, never a surprise
-                  bill.
-                </p>
-              </div>
-              <div className="bento-card">
-                <p className="card-label">API</p>
-                <h3>Versioned REST + a thin Python client</h3>
-                <p>
-                  <code>/v1</code> endpoints for auth, memory, billing and admin. Prometheus
-                  metrics at <code>/metrics</code>, rate limits at 120 requests per 60 seconds.
-                </p>
-              </div>
+            </Reveal>
+          </div>
+        </section>
+
+        {/* ---------------- the layer ---------------- */}
+        <section className="section" id="product">
+          <div className="wrap">
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 04</span> — The layer
+              </p>
+              <h2>A persistence layer your agents can trust.</h2>
+              <p className="section-lead">
+                MemoryBridge sits behind your AI app: encrypted memory, tenant isolation, metered
+                billing and an audit trail — built in, not bolted on.
+              </p>
+            </Reveal>
+            <div className="layer">
+              <Reveal delay={0}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Encryption</span>
+                    Bound to who it&apos;s for
+                  </h3>
+                  <div>
+                    <p>
+                      Every record is encrypted with AES-256-GCM. Additional authenticated data
+                      ties each ciphertext to its tenant and user, and encryption keys are
+                      versioned — so a record decrypted under the wrong tenant simply fails.
+                    </p>
+                    <div className="mini-log">
+                      <div>
+                        <span className="dim">audit · </span>memory.store <span className="ok">success</span>
+                        <span className="dim"> · tenant=acme · key=v2</span>
+                      </div>
+                      <div>
+                        <span className="dim">audit · </span>memory.recall <span className="ok">success</span>
+                        <span className="dim"> · tenant=acme · key=v2</span>
+                      </div>
+                      <div>
+                        <span className="dim">audit · </span>memory.recall <span className="deny">403</span>
+                        <span className="dim"> · tenant=other · denied</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Isolation</span>
+                    One tenant per customer
+                  </h3>
+                  <p>
+                    Tenants, users and memories are scoped at the data layer. A service key can
+                    only ever see its own tenant — there is no cross-tenant query to get wrong.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.2}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Keys</span>
+                    Revoke and rotate
+                  </h3>
+                  <p>
+                    Durable service keys with HMAC-peppered hashes (v2), one-click revoke, and a
+                    rotate endpoint that issues a fresh key and kills the old one immediately. A
+                    suspended tenant&apos;s keys stop working at once — one call, no data deleted.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.3}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Billing</span>
+                    Metered, with honest limits
+                  </h3>
+                  <p>
+                    Every operation is counted against the tenant&apos;s plan. Over quota the API
+                    returns HTTP 402 with an upgrade hint — never a silent failure, never a
+                    surprise bill. Versioned REST at <code>/v1</code>, Prometheus metrics at{" "}
+                    <code>/metrics</code>, rate limits at 120 requests per 60 seconds.
+                  </p>
+                </div>
+              </Reveal>
             </div>
           </div>
         </section>
 
-        {/* ---------------- security vault band ---------------- */}
-        <section className="section vault" id="security">
+        {/* ---------------- security: the one dark band ---------------- */}
+        <section className="section dark-band" id="security">
           <div className="wrap">
-            <p className="eyebrow">05 — Security</p>
-            <h2>Security that survives a sales call.</h2>
-            <p className="section-lead">
-              Designed so you can answer the hard questions from AI buyers without hand-waving —
-              because the answers are in the code, not in a slide.
-            </p>
-            <div className="vault-grid">
-              <div className="vault-card">
-                <h3>AES-256-GCM, tenant + user AAD</h3>
-                <p>
-                  Plaintext summaries never reach the database. Encryption keys are versioned, and
-                  each record&apos;s authenticated data binds it to its tenant and user.
-                </p>
-              </div>
-              <div className="vault-card">
-                <h3>Peppered HMAC for every credential</h3>
-                <p>
-                  User and session tokens and service keys are stored as peppered HMAC-SHA256
-                  hashes (v2). Tokens are never stored in a recoverable form.
-                </p>
-              </div>
-              <div className="vault-card">
-                <h3>Audit without the secrets</h3>
-                <p>
-                  Audit events record what happened and to what — never a secret, never a memory
-                  body. The trail is append-only and independent of the business transaction.
-                </p>
-              </div>
-              <div className="vault-card">
-                <h3>Rate limits and size limits</h3>
-                <p>
-                  120 requests per 60 seconds per authenticated key, with 429 + Retry-After.
-                  Request bodies are size-limited; security headers are set on every response.
-                </p>
-              </div>
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 05</span> — Security
+              </p>
+              <h2>Security that survives a sales call.</h2>
+              <p className="section-lead">
+                Designed so you can answer the hard questions from AI buyers without hand-waving —
+                because the answers are in the code, not in a slide.
+              </p>
+            </Reveal>
+            <div className="layer">
+              <Reveal delay={0}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Encryption</span>
+                    AES-256-GCM, tenant + user AAD
+                  </h3>
+                  <p>
+                    Plaintext summaries never reach the database. Encryption keys are versioned,
+                    and each record&apos;s authenticated data binds it to its tenant and user.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Credentials</span>
+                    Peppered HMAC for every credential
+                  </h3>
+                  <p>
+                    User and session tokens and service keys are stored as peppered HMAC-SHA256
+                    hashes (v2). Tokens are never stored in a recoverable form.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.2}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Audit</span>
+                    Audit without the secrets
+                  </h3>
+                  <p>
+                    Audit events record what happened and to what — never a secret, never a memory
+                    body. The trail is append-only and independent of the business transaction.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.3}>
+                <div className="layer-row">
+                  <h3>
+                    <span className="card-label">Limits</span>
+                    Rate limits and size limits
+                  </h3>
+                  <p>
+                    120 requests per 60 seconds per authenticated key, with 429 + Retry-After.
+                    Request bodies are size-limited; security headers are set on every response.
+                  </p>
+                </div>
+              </Reveal>
             </div>
-            <p className="vault-note">
-              <strong>Honest security:</strong> MemoryBridge does not claim SOC 2 or HIPAA
-              certification, zero-knowledge encryption, or enterprise SSO — those need a formal
-              audit and follow-on design. What it does claim is in the code above, and the audit
-              log is yours to inspect.
-            </p>
+            <Reveal delay={0.1}>
+              <p className="honest-note">
+                <strong>Honest security:</strong> MemoryBridge does not claim SOC 2 or HIPAA
+                certification, zero-knowledge encryption, or enterprise SSO — those need a formal
+                audit and follow-on design. What it does claim is in the code above, and the audit
+                log is yours to inspect.
+              </p>
+            </Reveal>
           </div>
         </section>
 
         {/* ---------------- deployment ---------------- */}
         <section className="section" id="deploy">
           <div className="wrap">
-            <p className="eyebrow">06 — Deployment</p>
-            <h2>Self-host it, or use the cloud. Same API.</h2>
-            <p className="section-lead">
-              Your data stays yours either way. Full database backups travel with you — the same
-              API, the same encryption, wherever it runs.
-            </p>
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 06</span> — Deployment
+              </p>
+              <h2>Self-host it, or use the cloud. Same API.</h2>
+              <p className="section-lead">
+                Your data stays yours either way. Full database backups travel with you — the same
+                API, the same encryption, wherever it runs.
+              </p>
+            </Reveal>
             <div className="deploy-grid">
-              <div className="deploy-card">
-                <h3>Self-hosted</h3>
-                <p>
-                  Docker + PostgreSQL on your own infrastructure. Your keys, your database, your
-                  network. Own production use is free under the licence.
-                </p>
-                <ul>
-                  <li>One-command local bring-up</li>
-                  <li>Your Postgres, your backups</li>
-                  <li>No data leaves your network</li>
-                </ul>
-                <div className="term-snippet">
-                  <span className="prompt">$ </span>./scripts/dev_up.sh
+              <Reveal delay={0}>
+                <div className="deploy-card">
+                  <h3>Self-hosted</h3>
+                  <p>
+                    Docker + PostgreSQL on your own infrastructure. Your keys, your database, your
+                    network. Own production use is free under the licence.
+                  </p>
+                  <ul>
+                    <li>One-command local bring-up</li>
+                    <li>Your Postgres, your backups</li>
+                    <li>No data leaves your network</li>
+                  </ul>
+                  <div className="term-snippet">
+                    <span className="prompt">$ </span>./scripts/dev_up.sh
+                  </div>
                 </div>
-              </div>
-              <div className="deploy-card">
-                <h3>Hosted cloud</h3>
-                <p>
-                  The managed API on Railway with Stripe billing. Create a tenant, copy the key
-                  once, and start metering — paid upgrades go through Checkout automatically.
-                </p>
-                <ul>
-                  <li>No infrastructure to run</li>
-                  <li>Stripe checkout built in</li>
-                  <li>Same versioned API as self-hosted</li>
-                </ul>
-                <div className="term-snippet">
-                  <span className="prompt">$ </span>curl {API_URL}/health
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="deploy-card">
+                  <h3>Hosted cloud</h3>
+                  <p>
+                    The managed API on Railway with Stripe billing. Create a tenant, copy the key
+                    once, and start metering — paid upgrades go through Checkout automatically.
+                  </p>
+                  <ul>
+                    <li>No infrastructure to run</li>
+                    <li>Stripe checkout built in</li>
+                    <li>Same versioned API as self-hosted</li>
+                  </ul>
+                  <div className="term-snippet">
+                    <span className="prompt">$ </span>curl {API_URL}/health
+                  </div>
                 </div>
-              </div>
+              </Reveal>
             </div>
           </div>
         </section>
 
-        {/* ---------------- pricing ---------------- */}
-        <section className="section pricing-band" id="pricing">
-          <div className="wrap">
-            <p className="eyebrow">07 — Pricing</p>
-            <h2>Pick a plan. Start charging.</h2>
-            <p className="section-lead">
-              {stripeEnabled
-                ? "Card checkout is live. Create a tenant and pay with Stripe."
-                : "Self-serve Free works now. Paid card checkout activates after Stripe keys are set on the server."}
-            </p>
-            <div className="plan-grid" role="listbox" aria-label="Pricing plans">
-              {PLANS.map((plan) => {
-                const selected = plan.id === activePlan;
-                return (
-                  <div
-                    key={plan.id}
-                    role="option"
-                    aria-selected={selected}
-                    className={`plan${selected ? " is-active" : ""}`}
-                    onClick={() => setActivePlan(plan.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") setActivePlan(plan.id);
-                    }}
-                    tabIndex={0}
-                  >
-                    {plan.id === "starter" && <span className="plan-tag">Most popular</span>}
-                    <p className="plan-name">{plan.name}</p>
-                    <p className="plan-price">
-                      {plan.price}
-                      <span> / mo</span>
-                    </p>
-                    <p className="plan-blurb">{plan.blurb}</p>
-                    <ul>
-                      {plan.features.map((feature) => (
-                        <li key={feature}>{feature}</li>
-                      ))}
-                    </ul>
-                    <button
-                      type="button"
-                      className="btn btn-dark plan-cta"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        openSignup(plan.id);
-                      }}
-                    >
-                      {plan.cta}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+        <hr className="accent-strip" aria-hidden="true" />
 
-            <div className="compare-table-wrap">
-              <table className="compare-table">
-                <thead>
-                  <tr>
-                    <th>What&apos;s included</th>
-                    <th>Free</th>
-                    <th>Starter</th>
-                    <th>Growth</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="group-row">
-                    <td colSpan={4}>Memory &amp; usage</td>
-                  </tr>
-                  <tr>
-                    <td>Monthly operations</td>
-                    <td>1,000</td>
-                    <td>50,000</td>
-                    <td>500,000</td>
-                  </tr>
-                  <tr>
-                    <td>Max memories</td>
-                    <td>100</td>
-                    <td>10,000</td>
-                    <td>100,000</td>
-                  </tr>
-                  <tr>
-                    <td>Tenants</td>
-                    <td>1</td>
-                    <td>1 per signup</td>
-                    <td>1 per signup</td>
-                  </tr>
-                  <tr className="group-row">
-                    <td colSpan={4}>Security — on every plan</td>
-                  </tr>
-                  <tr>
-                    <td>AES-256-GCM encryption</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Tenant isolation</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Append-only audit</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Revocable + rotatable API keys</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr className="group-row">
-                    <td colSpan={4}>API &amp; operations</td>
-                  </tr>
-                  <tr>
-                    <td>Versioned REST API + Python client</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Usage metering + HTTP 402 limits</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Prometheus metrics + rate limits</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Self-hosting (Docker + Postgres)</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Stripe checkout</td>
-                    <td>—</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+        {/* ---------------- pricing ---------------- */}
+        <section className="section" id="pricing">
+          <div className="wrap">
+            <Reveal>
+              <p className="eyebrow">
+                <span className="fig">Fig 07</span> — Pricing
+              </p>
+              <h2>Pick a plan. Start charging.</h2>
+              <p className="section-lead">
+                {stripeEnabled
+                  ? "Card checkout is live. Create a tenant and pay with Stripe."
+                  : "Self-serve Free works now. Paid card checkout activates after Stripe keys are set on the server."}
+              </p>
+            </Reveal>
+            <Reveal delay={0.1}>
+              <div className="plan-grid" role="listbox" aria-label="Pricing plans">
+                {PLANS.map((plan) => {
+                  const selected = plan.id === activePlan;
+                  return (
+                    <div
+                      key={plan.id}
+                      role="option"
+                      aria-selected={selected}
+                      className={`plan${selected ? " is-active" : ""}`}
+                      onClick={() => setActivePlan(plan.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") setActivePlan(plan.id);
+                      }}
+                      tabIndex={0}
+                    >
+                      {plan.id === "starter" && <span className="plan-tag">Most popular</span>}
+                      <p className="plan-name">{plan.name}</p>
+                      <p className="plan-price">
+                        {plan.price}
+                        <span> / mo</span>
+                      </p>
+                      <p className="plan-blurb">{plan.blurb}</p>
+                      <ul>
+                        {plan.features.map((feature) => (
+                          <li key={feature}>{feature}</li>
+                        ))}
+                      </ul>
+                      <button
+                        type="button"
+                        className="btn btn-dark plan-cta"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openSignup(plan.id);
+                        }}
+                      >
+                        {plan.cta}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </Reveal>
+
+            <Reveal delay={0.1}>
+              <div className="compare-table-wrap">
+                <table className="compare-table">
+                  <thead>
+                    <tr>
+                      <th>What&apos;s included</th>
+                      <th>Free</th>
+                      <th>Starter</th>
+                      <th>Growth</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="group-row">
+                      <td colSpan={4}>Memory &amp; usage</td>
+                    </tr>
+                    <tr>
+                      <td>Monthly operations</td>
+                      <td>1,000</td>
+                      <td>50,000</td>
+                      <td>500,000</td>
+                    </tr>
+                    <tr>
+                      <td>Max memories</td>
+                      <td>100</td>
+                      <td>10,000</td>
+                      <td>100,000</td>
+                    </tr>
+                    <tr>
+                      <td>Tenants</td>
+                      <td>1</td>
+                      <td>1 per signup</td>
+                      <td>1 per signup</td>
+                    </tr>
+                    <tr className="group-row">
+                      <td colSpan={4}>Security — on every plan</td>
+                    </tr>
+                    <tr>
+                      <td>AES-256-GCM encryption</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Tenant isolation</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Append-only audit</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Revocable + rotatable API keys</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr className="group-row">
+                      <td colSpan={4}>API &amp; operations</td>
+                    </tr>
+                    <tr>
+                      <td>Versioned REST API + Python client</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Usage metering + HTTP 402 limits</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Prometheus metrics + rate limits</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Self-hosting (Docker + Postgres)</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                    <tr>
+                      <td>Stripe checkout</td>
+                      <td>—</td>
+                      <td className="yes">✓</td>
+                      <td className="yes">✓</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </Reveal>
 
             <div className="faq" id="faq">
-              <div className="faq-item">
-                <h3>What happens when I hit my quota?</h3>
-                <p>
-                  The API returns HTTP 402 with an upgrade hint. No silent failures, no surprise
-                  bills — upgrade the tenant plan and calls resume.
-                </p>
-              </div>
-              <div className="faq-item">
-                <h3>How is my users&apos; memory encrypted?</h3>
-                <p>
-                  AES-256-GCM, with keys versioned per tenant and additional authenticated data
-                  bound to the tenant and user. Only hashes of user and session tokens are stored —
-                  lose a session token and it cannot be recovered from the database.
-                </p>
-              </div>
-              <div className="faq-item">
-                <h3>Can I self-host MemoryBridge?</h3>
-                <p>
-                  Yes — Docker + PostgreSQL, same API, same encryption. Run it on your laptop free,
-                  or use the hosted cloud and pay with Stripe.
-                </p>
-              </div>
-              <div className="faq-item">
-                <h3>Do you train models on my data?</h3>
-                <p>
-                  No. MemoryBridge stores encrypted records and serves them back to your agents. It
-                  does not train models on your data.
-                </p>
-              </div>
-              <div className="faq-item">
-                <h3>What does the Free plan include?</h3>
-                <p>
-                  1,000 API operations a month, 100 encrypted memories, one tenant — no card
-                  required.
-                </p>
-              </div>
+              <Reveal delay={0}>
+                <div className="faq-item">
+                  <h3>What happens when I hit my quota?</h3>
+                  <p>
+                    The API returns HTTP 402 with an upgrade hint. No silent failures, no surprise
+                    bills — upgrade the tenant plan and calls resume.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="faq-item">
+                  <h3>How is my users&apos; memory encrypted?</h3>
+                  <p>
+                    AES-256-GCM, with keys versioned per tenant and additional authenticated data
+                    bound to the tenant and user. Only hashes of user and session tokens are stored —
+                    lose a session token and it cannot be recovered from the database.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="faq-item">
+                  <h3>Can I self-host MemoryBridge?</h3>
+                  <p>
+                    Yes — Docker + PostgreSQL, same API, same encryption. Run it on your laptop free,
+                    or use the hosted cloud and pay with Stripe.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="faq-item">
+                  <h3>Do you train models on my data?</h3>
+                  <p>
+                    No. MemoryBridge stores encrypted records and serves them back to your agents. It
+                    does not train models on your data.
+                  </p>
+                </div>
+              </Reveal>
+              <Reveal delay={0.1}>
+                <div className="faq-item">
+                  <h3>What does the Free plan include?</h3>
+                  <p>
+                    1,000 API operations a month, 100 encrypted memories, one tenant — no card
+                    required.
+                  </p>
+                </div>
+              </Reveal>
             </div>
           </div>
         </section>
@@ -1005,22 +1132,24 @@ function Landing() {
         {/* ---------------- final CTA ---------------- */}
         <section className="close-band">
           <div className="wrap">
-            <p className="eyebrow" style={{ textAlign: "center" }}>
-              Next step
-            </p>
-            <h2>Give your agents a memory.</h2>
-            <p className="section-lead">
-              Create a tenant, copy your API key once, and start metering. When Stripe is
-              configured, paid upgrades go through Checkout automatically.
-            </p>
-            <div className="cta-row">
-              <button type="button" className="btn btn-accent" onClick={() => openSignup("growth")}>
-                Create tenant
-              </button>
-              <a className="btn btn-ghost" href={REPO_URL}>
-                View repository
-              </a>
-            </div>
+            <Reveal>
+              <p className="eyebrow" style={{ textAlign: "center" }}>
+                Next step
+              </p>
+              <h2>Give your agents a memory.</h2>
+              <p className="section-lead">
+                Create a tenant, copy your API key once, and start metering. When Stripe is
+                configured, paid upgrades go through Checkout automatically.
+              </p>
+              <div className="cta-row">
+                <button type="button" className="btn btn-accent" onClick={() => openSignup("growth")}>
+                  Create tenant
+                </button>
+                <a className="btn btn-ghost" href={REPO_URL}>
+                  View repository
+                </a>
+              </div>
+            </Reveal>
           </div>
         </section>
       </main>
@@ -1091,6 +1220,10 @@ function Landing() {
               agreement.
             </span>
           </div>
+          <p className="footer-credits">
+            Motion: Lenis 1.3.29 + Motion 14.14.0, both MIT. Type: Fraunces, Source Sans 3 and
+            JetBrains Mono, all SIL Open Font License 1.1.
+          </p>
         </div>
       </footer>
 
