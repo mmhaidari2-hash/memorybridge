@@ -1,6 +1,6 @@
 # Stripe Sandbox Runbook (corrected for main @ 11b9873)
 
-> **Staged draft — NOT merged, NOT pushed.** Adapted 2026-11-29 from the
+> **Merged into main 2026-11-30 (PR #16).** Adapted 2026-11-29 from the
 > `stripe-webhook-order-fix` branch version to current main: plans
 > free/starter/growth, `STRIPE_PRICE_STARTER`/`STRIPE_PRICE_GROWTH`,
 > `GET /v1/billing/status` (no `/v1/account/status`), no `BILLING_MODE`.

@@ -1,6 +1,6 @@
 # MemoryBridge Stripe Live Cutover Runbook (corrected for main @ 11b9873)
 
-> **Staged draft — NOT merged, NOT pushed.** Adapted 2026-11-29 from the
+> **Merged into main 2026-11-30 (PR #16).** Adapted 2026-11-29 from the
 > `stripe-webhook-order-fix` branch version to current main: plans
 > free/starter/growth, success/cancel routes `/billing/success` and
 > `/billing/cancel`, no `BILLING_MODE`/`APP_ENV`, no `deployment_smoke.py`.
