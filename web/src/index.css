@@ -1,41 +1,46 @@
-/* MemoryBridge — round 3 design system: "the ledger".
-   The product IS an append-only audit trail and a vault, so the site is set
-   like a ledger: ruled lines, entry numbers, mono type, one vermilion seal.
-   No serif, no warm paper, no blue accent, no gradients, no bento.
-   Type: IBM Plex Mono (display, labels, code) + IBM Plex Sans (body) —
-   all SIL OFL 1.1 via Google Fonts.
-   Colour: cool bone #efede6, ink #17150f, one accent — seal vermilion
-   #c2400c. Green/amber appear ONLY as lifecycle states (success / audit).
-   Motion: content is visible by default. Nothing is gated on scroll.
-   The only animation is the hero's load-in and the demo's own state
-   changes; prefers-reduced-motion switches all of it off. */
+/* MemoryBridge — round 4 design system: "the warm ledger".
+   Round 3's ledger was right in concept and cold in execution: mono
+   headlines read like a terminal, bone + black + vermilion was stark,
+   and every section repeated the same kicker-heading-lead rhythm.
+   Round 4 keeps the ledger (ruled lines, entry numbers, the seal, the
+   live demo) and warms it: humanist sans headlines, a warmer bone,
+   a soft clay tint, ruled-paper texture in the hero, real drawn
+   figures for architecture and encryption, and varied section rhythm.
+   Type: IBM Plex Sans (headlines, body) + IBM Plex Mono (labels, code)
+   — both SIL OFL 1.1 via Google Fonts. Colour: warm bone #f5f1e6,
+   ink #1c1810, one accent — seal vermilion #c2400c. Green/amber appear
+   ONLY as lifecycle states. Motion: content visible by default; the
+   only animation is the hero load-in and the demo's own state changes;
+   prefers-reduced-motion switches all of it off. */
 
 :root {
-  --bone: #efede6;
-  --bone-2: #e7e4da;
-  --card: #f7f6f0;
-  --ink: #17150f;
-  --ink-2: #3c382d;
-  --muted: #6d675a;
-  --faint: #9a937f;
-  --line: rgba(23, 21, 15, 0.16);
-  --line-strong: rgba(23, 21, 15, 0.38);
+  --bone: #f5f1e6;
+  --bone-2: #ece6d4;
+  --card: #fbf9f1;
+  --paper: #faf7ee;
+  --clay: #efe3cf;
+  --ink: #1c1810;
+  --ink-2: #453e2d;
+  --muted: #756b55;
+  --faint: #9a8f78;
+  --line: rgba(28, 24, 16, 0.16);
+  --line-strong: rgba(28, 24, 16, 0.38);
   --seal: #c2400c;
   --seal-deep: #9a3209;
-  --seal-soft: #fbe9e0;
+  --seal-soft: #f9e7d3;
   --green: #1e7a46;
   --green-soft: #e3f0e7;
   --amber: #8a6100;
   --amber-soft: #f7efdc;
   --red: #a32c12;
-  --dark: #17150f;
-  --dark-2: #211e16;
-  --dark-line: rgba(239, 237, 230, 0.16);
-  --dark-text: #efede6;
-  --dark-muted: #b3ac9b;
+  --dark: #211b11;
+  --dark-2: #2c2415;
+  --dark-line: rgba(245, 241, 230, 0.16);
+  --dark-text: #f5f1e6;
+  --dark-muted: #b8ad94;
   --radius: 10px;
   --radius-sm: 6px;
-  --font-display: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-display: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-text: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color: var(--ink);
@@ -86,13 +91,13 @@ h4 {
   font-family: var(--font-display);
   font-weight: 600;
   line-height: 1.12;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   margin: 0;
 }
 
 h1 {
-  font-size: clamp(32px, 4.4vw, 54px);
-  line-height: 1.08;
+  font-size: clamp(38px, 4.8vw, 62px);
+  line-height: 1.04;
 }
 
 h2 {
@@ -172,13 +177,18 @@ button {
 }
 
 .section {
-  padding: 96px 0;
+  padding: 104px 0;
   border-top: 1px solid var(--line);
+}
+
+/* Warm paper tint — breaks the identical bone rhythm between sections. */
+.section.tint {
+  background: var(--paper);
 }
 
 .section-head {
   max-width: 780px;
-  margin-bottom: 44px;
+  margin-bottom: 48px;
 }
 
 /* ---------------- nav ---------------- */
@@ -186,7 +196,7 @@ button {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(239, 237, 230, 0.92);
+  background: rgba(245, 241, 230, 0.92);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
@@ -292,7 +302,7 @@ button {
 
 .btn-ghost:hover:not(:disabled) {
   border-color: var(--ink);
-  background: rgba(23, 21, 15, 0.05);
+  background: rgba(28, 24, 16, 0.05);
 }
 
 .btn-bone {
@@ -326,15 +336,38 @@ button {
   align-items: center;
 }
 
-/* ---------------- hero ---------------- */
+/* ---------------- hero ----------------
+   Ruled-paper texture on a ::before layer, so the lines fade toward
+   the bottom without fading the content itself. */
 .hero {
-  padding: 72px 0 88px;
+  position: relative;
+  padding: 80px 0 96px;
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 31px,
+    rgba(28, 24, 16, 0.05) 31px,
+    rgba(28, 24, 16, 0.05) 32px
+  );
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 70%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 70%, transparent 100%);
+}
+
+.hero > .wrap {
+  position: relative;
 }
 
 .hero-grid {
   display: grid;
   grid-template-columns: 5fr 7fr;
-  gap: 56px;
+  gap: 64px;
   align-items: start;
 }
 
@@ -348,7 +381,7 @@ button {
 .ledger-entry > *,
 .deploy-grid > *,
 .plan-grid > *,
-.flow > * {
+.arch-stations > * {
   min-width: 0;
 }
 
@@ -373,10 +406,10 @@ button {
 }
 
 .hero-sub {
-  font-size: 18px;
-  line-height: 1.6;
+  font-size: 18.5px;
+  line-height: 1.62;
   color: var(--ink-2);
-  margin: 20px 0 28px;
+  margin: 22px 0 30px;
   max-width: 46ch;
 }
 
@@ -386,6 +419,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 1px 5px;
+  white-space: nowrap;
 }
 
 .hero-note {
@@ -400,30 +434,47 @@ button {
   font-weight: 700;
 }
 
+/* Round 3's health box was a big grey panel whose first word was
+   "unreachable" — a failure state as the hero's third element. Round 4
+   demotes it to one slim status line: dot, state, curl command, copy.
+   Same live fetch, same honesty, a fraction of the visual weight. */
 .health {
-  margin-top: 28px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--card);
-  overflow: hidden;
-}
-
-.health-head {
+  margin-top: 30px;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: center;
-  gap: 6px 12px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  gap: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  padding: 9px 8px 9px 14px;
   font-family: var(--font-mono);
   font-size: 12.5px;
   color: var(--muted);
+  min-width: 0;
+}
+
+.health-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.health-dot.live {
+  background: var(--green);
+  box-shadow: 0 0 0 3px rgba(30, 122, 70, 0.18);
+}
+
+.health-dot.down {
+  background: var(--amber);
 }
 
 .health-status {
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 
 .health-status.live {
@@ -434,58 +485,121 @@ button {
   color: var(--amber);
 }
 
-.health pre {
-  margin: 0;
-  padding: 14px;
-  font-size: 13px;
-  line-height: 1.7;
-  overflow-x: auto;
-  white-space: pre;
+.health-cmd {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
 }
 
-.health pre .prompt {
+.health-cmd .prompt {
   color: var(--seal);
   font-weight: 600;
 }
 
-.health-foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px 12px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--muted);
-}
-
 .mini-btn {
+  flex: none;
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   background: none;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  padding: 5px 10px;
+  border-radius: 999px;
+  padding: 5px 12px;
   color: var(--ink);
 }
 
 .mini-btn:hover {
   border-color: var(--ink);
-  background: rgba(23, 21, 15, 0.05);
+  background: rgba(28, 24, 16, 0.05);
 }
 
 /* ---------------- the vault: the interactive demo ----------------
-   One dark ink panel. This is the product working, not a picture of it. */
+   One warm dark panel. This is the product working, not a picture of it.
+   Round 4: a warmer ink (#211b11), a top bar with a live dot and a
+   step indicator so the visitor can see where they are in the
+   store → seal → recall → audit journey, and a static seal — round 3's
+   spinning circular text was unreadable at any size. */
 .vault {
   background: var(--dark);
   color: var(--dark-text);
-  border-radius: 14px;
+  border: 1px solid rgba(245, 241, 230, 0.08);
+  border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 24px 60px -24px rgba(23, 21, 15, 0.55);
+  box-shadow:
+    0 24px 60px -24px rgba(28, 24, 16, 0.55),
+    0 0 0 1px rgba(194, 64, 12, 0.06);
   animation: rise 500ms ease-out 80ms both;
+}
+
+.vault-topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--dark-line);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dark-muted);
+}
+
+.vault-topbar .live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4caf7d;
+  box-shadow: 0 0 0 3px rgba(76, 175, 125, 0.2);
+}
+
+.vault-steps {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.vault-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dark-muted);
+  opacity: 0.75;
+}
+
+.vault-step::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--dark-muted);
+}
+
+.vault-step.is-done {
+  color: var(--dark-text);
+  opacity: 1;
+}
+
+.vault-step.is-done::before {
+  background: #4caf7d;
+  border-color: #4caf7d;
+}
+
+.vault-step.is-wrong {
+  color: #f0a08c;
+  opacity: 1;
+}
+
+.vault-step.is-wrong::before {
+  background: #d95f43;
+  border-color: #d95f43;
 }
 
 .vault-head {
@@ -497,43 +611,61 @@ button {
 }
 
 .vault-head h2 {
-  font-size: 20px;
+  font-size: 22px;
   color: var(--dark-text);
 }
 
 .vault-head p {
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--dark-muted);
   margin-top: 6px;
   max-width: 52ch;
 }
 
+/* Static wax seal, tilted like a real stamp. Round 3 spun it; spinning
+   text on a circle cannot be read, so it was decoration, not a mark. */
 .seal-stamp {
   flex: none;
-  width: 74px;
-  height: 74px;
-  animation: spin 36s linear infinite;
+  width: 66px;
+  height: 66px;
+  transform: rotate(-8deg);
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.demo-badge {
+/* The honesty note, collapsed: one short line visible, the full
+   simulation disclosure one click away. Round 3's dashed paragraph
+   ate a fifth of the panel before the visitor had done anything. */
+.demo-note {
   margin: 18px 22px 0;
-  padding: 11px 13px;
-  border: 1px dashed rgba(239, 237, 230, 0.4);
+  border: 1px dashed rgba(245, 241, 230, 0.4);
   border-radius: var(--radius-sm);
+  padding: 10px 13px;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.65;
   color: var(--dark-muted);
 }
 
-.demo-badge strong {
+.demo-note summary {
+  cursor: pointer;
+  list-style: none;
   color: var(--dark-text);
+}
+
+.demo-note summary::-webkit-details-marker {
+  display: none;
+}
+
+.demo-note summary::after {
+  content: " — what is simulated?";
+  color: var(--dark-muted);
+}
+
+.demo-note[open ] summary::after {
+  content: " — hide";
+}
+
+.demo-note p {
+  margin-top: 8px;
 }
 
 .vault-body {
@@ -716,14 +848,14 @@ button {
   color: var(--dark-text);
 }
 
-.ledger-entry p {
+.ledger-entry .ledger-body {
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--dark-muted);
 }
 
-.ledger-entry p b,
-.ledger-entry p strong {
+.ledger-entry .ledger-body b,
+.ledger-entry .ledger-body strong {
   color: var(--dark-text);
   font-weight: 600;
 }
@@ -777,6 +909,7 @@ button {
   padding: 2px 7px;
   margin-left: 8px;
   vertical-align: 1px;
+  white-space: nowrap;
 }
 
 .status-pill.ok {
@@ -799,7 +932,81 @@ button {
   color: #f0a08c;
 }
 
-/* Recall response + audit trail inside the vault. */
+/* Packed-value bar: the real shape of base64(nonce ‖ ciphertext ‖ tag),
+   drawn to scale. Nonce 12 B, GCM tag 16 B, ciphertext = plaintext bytes.
+   Used in the demo's Sealed entry and in the security figure. */
+.packed-bar {
+  margin-top: 10px;
+}
+
+.packed-segments {
+  display: flex;
+  height: 22px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--dark-line);
+}
+
+.packed-segments span {
+  display: block;
+  height: 100%;
+}
+
+.packed-seg-nonce {
+  background: #e07b39;
+}
+
+.packed-seg-cipher {
+  background: #4caf7d;
+}
+
+.packed-seg-tag {
+  background: #d9a441;
+}
+
+.packed-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--dark-muted);
+}
+
+.packed-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 5px;
+  font-style: normal;
+}
+
+.packed-legend .sw-nonce {
+  background: #e07b39;
+}
+
+.packed-legend .sw-cipher {
+  background: #4caf7d;
+}
+
+.packed-legend .sw-tag {
+  background: #d9a441;
+}
+
+.packed-note {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--dark-muted);
+}
+
+.packed-note b {
+  color: var(--dark-text);
+}
 .vault-panels {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -941,34 +1148,77 @@ button {
   color: var(--ink-2);
 }
 
-/* ---------------- architecture: a diagram built for this product ---------------- */
-.flow {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 0;
-  margin-top: 8px;
-}
-
-.flow-node {
+/* ---------------- architecture: a drawn figure, not a row of boxes ----
+   Round 3's diagram was five text columns with a tiny arrow and one
+   arbitrarily pink box. Round 4 draws the path: a rail across a warm
+   paper panel, five stations each with its own drawn glyph (terminal,
+   gateway, seal, Postgres cylinder, audit scroll), and the seal
+   station drawn larger, showing the encryption step inside it. */
+.arch-figure {
   position: relative;
-  padding: 0 18px 0 0;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 34px 30px 30px;
+  overflow: hidden;
 }
 
-.flow-node + .flow-node {
-  padding-left: 34px;
+.arch-rail {
+  position: absolute;
+  left: 30px;
+  right: 30px;
+  top: 62px;
+  height: 2px;
+  background: var(--line-strong);
 }
 
-.flow-node + .flow-node::before {
+.arch-rail::after {
   content: "→";
   position: absolute;
-  left: 2px;
-  top: 26px;
+  right: -4px;
+  top: -13px;
   font-family: var(--font-mono);
-  font-size: 20px;
+  font-size: 18px;
   color: var(--seal);
 }
 
-.flow-node .node-no {
+.arch-stations {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 28px;
+}
+
+.arch-station {
+  min-width: 0;
+}
+
+.arch-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 2px solid var(--line-strong);
+  color: var(--ink);
+  margin-bottom: 16px;
+}
+
+.arch-glyph svg {
+  width: 30px;
+  height: 30px;
+}
+
+.arch-station.is-seal .arch-glyph {
+  background: var(--seal);
+  border-color: var(--seal);
+  color: #fff;
+  box-shadow: 0 0 0 6px var(--seal-soft);
+}
+
+.arch-station .node-no {
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 600;
@@ -976,26 +1226,27 @@ button {
   color: var(--seal);
 }
 
-.flow-node h3 {
-  margin: 8px 0 8px;
-  font-size: 16.5px;
+.arch-station h3 {
+  margin: 6px 0 8px;
+  font-size: 17px;
 }
 
-.flow-node p {
+.arch-station p {
   font-size: 14px;
   line-height: 1.6;
   color: var(--ink-2);
 }
 
-.flow-node p code {
+.arch-station p code {
   font-size: 0.88em;
   background: var(--bone-2);
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 1px 5px;
+  white-space: nowrap;
 }
 
-.flow-node .node-tag {
+.arch-station .node-tag {
   display: inline-block;
   margin-top: 10px;
   font-family: var(--font-mono);
@@ -1007,16 +1258,36 @@ button {
   padding: 3px 8px;
 }
 
-.flow-node.is-seal {
-  background: var(--seal-soft);
-  border: 1px solid rgba(194, 64, 12, 0.4);
-  border-radius: var(--radius);
-  padding: 16px 18px 18px;
-  margin: -16px 18px -16px -18px;
+/* The seal station shows the encryption step drawn inside it. */
+.enc-mini {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-2);
 }
 
-.flow-node.is-seal + .flow-node {
-  padding-left: 34px;
+.enc-mini span {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 7px;
+}
+
+.enc-mini span.enc-mini-seal {
+  background: var(--seal);
+  border-color: var(--seal);
+  color: #fff;
+  font-weight: 600;
+}
+
+.enc-mini i {
+  color: var(--seal);
+  font-style: normal;
+  font-weight: 700;
 }
 
 .flow-caption {
@@ -1374,7 +1645,12 @@ button {
 
 .audit-board .audit-line {
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
+
+/* Round 3's audit lines broke mid-token and wrapped raggedly. Keep the
+   masked key prefix on one visual line where it fits, and let the
+   resource wrap cleanly after it. */
 
 .audit-board .audit-line .ts {
   color: #8a8371;
@@ -1412,6 +1688,7 @@ button {
   border: 1px solid var(--dark-line);
   border-radius: 4px;
   padding: 1px 5px;
+  white-space: nowrap;
 }
 
 .security-points > div {
@@ -1436,6 +1713,246 @@ button {
 
 .honest-note strong {
   color: var(--dark-text);
+}
+
+/* ---------------- security figures: the encryption flow, drawn ----
+   Round 3's security section was an audit board next to three plain
+   paragraphs. Round 4 draws the crypto: plaintext → AES-256-GCM with
+   its real inputs (key v2, 12-byte nonce, AAD) → the packed value
+   drawn to scale → what happens with the wrong AAD. Every number is
+   from app/security.py: nonce = os.urandom(12), tag = 16 bytes,
+   packed = base64(nonce ‖ ciphertext ‖ tag). */
+.enc-flow {
+  display: grid;
+  grid-template-columns: 1fr auto 1.15fr auto 1fr;
+  gap: 14px;
+  align-items: stretch;
+  margin-bottom: 28px;
+}
+
+.enc-step {
+  border: 1px solid var(--dark-line);
+  border-radius: var(--radius);
+  background: var(--dark-2);
+  padding: 18px;
+  min-width: 0;
+}
+
+.enc-step.is-core {
+  border-color: rgba(224, 123, 57, 0.55);
+  background: #2e2113;
+}
+
+.enc-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--seal);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.enc-step h4 {
+  font-size: 15.5px;
+  color: var(--dark-text);
+  margin: 10px 0 8px;
+}
+
+.enc-step p,
+.enc-step li {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--dark-muted);
+}
+
+.enc-plain {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--dark-text);
+  background: var(--dark);
+  border: 1px solid var(--dark-line);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+
+.enc-step ul li {
+  position: relative;
+  padding: 0 0 7px 18px;
+}
+
+.enc-step ul li::before {
+  content: "—";
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #e07b39;
+  font-family: var(--font-mono);
+}
+
+.enc-step ul li b {
+  color: var(--dark-text);
+}
+
+.enc-step ul li code {
+  font-size: 0.88em;
+  color: var(--dark-text);
+  background: var(--dark);
+  border: 1px solid var(--dark-line);
+  border-radius: 4px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.enc-arrow {
+  align-self: center;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  color: #e07b39;
+}
+
+/* The packed bar inside the dark band: segments keep their colours,
+   legend text stays muted bone. */
+.enc-step .packed-segments {
+  border-color: var(--dark-line);
+}
+
+.enc-step .packed-note {
+  color: var(--dark-muted);
+}
+
+.enc-fail {
+  border: 1px dashed rgba(217, 95, 67, 0.6);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--dark-muted);
+  margin-bottom: 28px;
+}
+
+.enc-fail b {
+  color: var(--dark-text);
+}
+
+.enc-fail .fail-mark {
+  color: #f0a08c;
+  font-weight: 700;
+}
+
+/* Credential hashing, drawn as two honest rows + one legacy row. */
+.cred-flow {
+  border: 1px solid var(--dark-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 28px;
+}
+
+.cred-row {
+  display: grid;
+  grid-template-columns: 170px auto 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 13px 16px;
+  border-top: 1px dashed rgba(245, 241, 230, 0.14);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--dark-muted);
+}
+
+.cred-row:first-child {
+  border-top: none;
+}
+
+.cred-row .cred-who {
+  color: var(--dark-text);
+  font-weight: 600;
+}
+
+.cred-row code {
+  color: var(--dark-text);
+  background: var(--dark-2);
+  border: 1px solid var(--dark-line);
+  border-radius: 4px;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.cred-row i {
+  color: #e07b39;
+  font-style: normal;
+}
+
+.cred-row.is-legacy {
+  background: rgba(245, 241, 230, 0.04);
+}
+
+.cred-row.is-legacy .cred-tag {
+  color: #d9a441;
+  font-weight: 600;
+}
+
+.cred-note {
+  padding: 12px 16px;
+  border-top: 1px solid var(--dark-line);
+  font-family: var(--font-mono);
+  font-size: 11.8px;
+  line-height: 1.7;
+  color: var(--dark-muted);
+}
+
+/* One audit_events row, drawn as field chips — what it holds, and
+   what it never holds. Field names are the real AuditEvent columns. */
+.audit-fig {
+  border: 1px solid var(--dark-line);
+  border-radius: var(--radius);
+  padding: 16px;
+  margin-top: 28px;
+}
+
+.audit-fig-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dark-muted);
+}
+
+.field-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.field-chips span {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--dark-text);
+  background: var(--dark-2);
+  border: 1px solid var(--dark-line);
+  border-radius: 4px;
+  padding: 4px 9px;
+}
+
+.audit-fig p {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--dark-muted);
+}
+
+.audit-fig p s {
+  color: #f0a08c;
+  text-decoration-thickness: 1.5px;
 }
 
 /* ---------------- deployment ---------------- */
@@ -1523,15 +2040,33 @@ button {
   cursor: pointer;
   position: relative;
   border-left: 1px solid var(--line);
+  transition:
+    transform 140ms ease,
+    box-shadow 140ms ease,
+    background-color 140ms ease;
 }
 
 .plan:first-child {
   border-left: none;
 }
 
+.plan:hover {
+  transform: translateY(-2px);
+}
+
 .plan.is-active {
   background: var(--seal-soft);
   box-shadow: inset 0 3px 0 var(--seal);
+}
+
+/* Starter is the featured plan structurally, not only when selected:
+   a warm tint, a seal top rule and a soft lift, so the choice reads
+   before any click. */
+.plan-featured {
+  background: var(--seal-soft);
+  box-shadow:
+    inset 0 3px 0 var(--seal),
+    0 18px 40px -22px rgba(28, 24, 16, 0.45);
 }
 
 .plan-name {
@@ -1693,7 +2228,7 @@ button {
 
 /* ---------------- close band + footer ---------------- */
 .close-band {
-  padding: 96px 0;
+  padding: 80px 0;
   border-top: 1px solid var(--line);
   text-align: center;
 }
@@ -1793,7 +2328,7 @@ button {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(23, 21, 15, 0.55);
+  background: rgba(28, 24, 16, 0.55);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -1887,35 +2422,41 @@ button {
     padding-top: 0;
   }
 
-  .flow {
-    grid-template-columns: 1fr;
-    gap: 26px;
+  .arch-figure {
+    padding: 26px 22px;
   }
 
-  .flow-node {
-    padding: 0 0 0 26px;
-    border-left: 2px solid var(--line);
+  .arch-rail {
+    left: 49px;
+    right: auto;
+    top: 26px;
+    bottom: 26px;
+    width: 2px;
+    height: auto;
   }
 
-  .flow-node + .flow-node {
-    padding-left: 26px;
-  }
-
-  .flow-node + .flow-node::before {
+  .arch-rail::after {
     content: "↓";
-    left: -11px;
-    top: -24px;
-    background: var(--bone);
-    padding: 0 2px;
+    right: -7px;
+    top: auto;
+    bottom: -14px;
   }
 
-  .flow-node.is-seal {
-    margin: 0;
-    padding: 16px 18px 18px 26px;
+  .arch-stations {
+    grid-template-columns: 1fr;
+    gap: 30px;
   }
 
-  .flow-node.is-seal + .flow-node::before {
-    left: -11px;
+  .arch-station {
+    padding-left: 76px;
+    position: relative;
+  }
+
+  .arch-station .arch-glyph {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin-bottom: 0;
   }
 
   .code-grid,
@@ -1955,7 +2496,35 @@ button {
   }
 
   .hero {
-    padding: 44px 0 64px;
+    padding: 48px 0 64px;
+  }
+
+  .enc-flow {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .enc-arrow {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+
+  .cred-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .cred-row i {
+    display: none;
+  }
+
+  .vault-topbar {
+    flex-wrap: wrap;
+  }
+
+  .vault-steps {
+    margin-left: 0;
+    flex-wrap: wrap;
   }
 
   .nav-links a:not(.btn) {

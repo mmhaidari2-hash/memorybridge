@@ -158,9 +158,9 @@ function estimateTokens(text: string): number {
 function BrandMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#17150f" />
+      <rect width="64" height="64" rx="14" fill="#211b11" />
       <path d="M14 34c8-14 28-14 36 0" stroke="#c2400c" strokeWidth="4" strokeLinecap="round" />
-      <path d="M18 40c6-10 22-10 28 0" stroke="#efede6" strokeWidth="3" strokeLinecap="round" opacity=".75" />
+      <path d="M18 40c6-10 22-10 28 0" stroke="#f5f1e6" strokeWidth="3" strokeLinecap="round" opacity=".75" />
       <circle cx="32" cy="24" r="4" fill="#c2400c" />
     </svg>
   );
@@ -175,12 +175,99 @@ function SealStamp() {
         <path id="seal-circle" d="M50,50 m-36,0 a36,36 0 1,1 72,0 a36,36 0 1,1 -72,0" fill="none" />
       </defs>
       <circle cx="50" cy="50" r="48" fill="none" stroke="#c2400c" strokeWidth="1.5" />
-      <circle cx="50" cy="50" r="26" fill="none" stroke="#efede6" strokeWidth="1" opacity="0.5" />
-      <text fill="#efede6" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2.5">
+      <circle cx="50" cy="50" r="26" fill="none" stroke="#f5f1e6" strokeWidth="1" opacity="0.5" />
+      <text fill="#f5f1e6" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2.5">
         <textPath href="#seal-circle">MEMORYBRIDGE · APPEND-ONLY ·</textPath>
       </text>
       <path d="M38 56c6-10 18-10 24 0" stroke="#c2400c" strokeWidth="3" fill="none" strokeLinecap="round" />
       <circle cx="50" cy="42" r="3.5" fill="#c2400c" />
+    </svg>
+  );
+}
+
+/* Packed value, drawn to scale — from app/security.py: nonce is 12 fresh
+   random bytes, AES-GCM appends a 16-byte tag, and the stored value is
+   base64(nonce ‖ ciphertext ‖ tag). For a summary of N bytes the packed
+   value is 12 + N + 16 bytes, i.e. 4·ceil((28 + N) / 3) base64 chars. */
+function PackedBar({ plainBytes }: { plainBytes: number }) {
+  const total = 12 + plainBytes + 16;
+  const b64 = 4 * Math.ceil(total / 3);
+  const pct = (n: number) => `${((n / total) * 100).toFixed(1)}%`;
+  return (
+    <div className="packed-bar" aria-label={`Packed value: ${total} bytes, ${b64} base64 characters`}>
+      <div className="packed-segments" aria-hidden="true">
+        <span className="packed-seg-nonce" style={{ width: pct(12) }} />
+        <span className="packed-seg-cipher" style={{ width: pct(plainBytes) }} />
+        <span className="packed-seg-tag" style={{ width: pct(16) }} />
+      </div>
+      <div className="packed-legend">
+        <span>
+          <i className="sw-nonce" /> nonce · 12 B
+        </span>
+        <span>
+          <i className="sw-cipher" /> ciphertext · {plainBytes} B
+        </span>
+        <span>
+          <i className="sw-tag" /> GCM tag · 16 B
+        </span>
+      </div>
+      <p className="packed-note">
+        <b>{total} bytes → {b64} base64 characters.</b> base64(nonce ‖ ciphertext ‖ tag) — that
+        string, a stage and a key version are the whole row.
+      </p>
+    </div>
+  );
+}
+
+/* Drawn glyphs for the architecture figure — each station gets its own
+   drawn mark (terminal, gateway, seal, Postgres cylinder, audit scroll),
+   not a stock icon and not another text box. */
+function GlyphAgent() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M6 9l3 2.5L6 14" />
+      <path d="M12 14h5" />
+    </svg>
+  );
+}
+
+function GlyphApi() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 20V10a8 8 0 0 1 16 0v10" />
+      <path d="M9 20v-6h6v6" />
+      <path d="M4 20h16" />
+    </svg>
+  );
+}
+
+function GlyphSeal() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 12.5c2-3.5 5-3.5 7 0" />
+      <circle cx="12" cy="8.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function GlyphDb() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+      <ellipse cx="12" cy="5.5" rx="8" ry="2.8" />
+      <path d="M4 5.5v13c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8v-13" />
+      <path d="M4 12c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8" />
+    </svg>
+  );
+}
+
+function GlyphAudit() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="M6 3h9l4 4v14H6z" />
+      <path d="M14.5 3v5H19" />
+      <path d="M9 12h6M9 15.5h4" />
     </svg>
   );
 }
@@ -264,6 +351,7 @@ function DemoVault() {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [stored, setStored] = useState<StoredMemory | null>(null);
   const [recalled, setRecalled] = useState<StoredMemory | null>(null);
+  const [triedWrong, setTriedWrong] = useState(false);
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
   const cancelledRef = useRef(false);
@@ -290,6 +378,7 @@ function DemoVault() {
     const token = randomSessionToken();
     const created = utcNow();
     const tokens = estimateTokens(clean);
+    const plainBytes = new TextEncoder().encode(clean).length;
     const mem: StoredMemory = {
       sessionToken: token,
       summary: clean,
@@ -330,7 +419,9 @@ function DemoVault() {
               On the real API the summary is encrypted with <b>AES-256-GCM</b> and the
               authenticated data binds it to tenant + user. Here, in your browser, the
               preview below is a SHA-256 digest standing in for the ciphertext — the
-              shape is the same, the key is not real.
+              shape is the same, the key is not real. The bar is the shape of the real
+              packed value for this summary:
+              <PackedBar plainBytes={plainBytes} />
             </>
           ),
           meta: (
@@ -400,6 +491,7 @@ function DemoVault() {
 
   function wrongTenant() {
     if (!stored || busy) return;
+    setTriedWrong(true);
     setEntries((prev) =>
       pushEntry(prev, {
         dot: "denied",
@@ -478,6 +570,7 @@ function DemoVault() {
     setAudit([]);
     setStored(null);
     setRecalled(null);
+    setTriedWrong(false);
     setRunning(false);
     setBusy(false);
   }
@@ -504,9 +597,22 @@ function DemoVault() {
 
   const canRecall = stored !== null && !running;
   const canDelete = stored !== null && !running;
+  const stepStored = entries.some((e) => e.dot === "stored");
+  const stepRecalled = entries.some((e) => e.dot === "recalled");
 
   return (
     <div className="vault" aria-label="Interactive MemoryBridge demo">
+      <div className="vault-topbar">
+        <span className="live-dot" aria-hidden="true" />
+        <span>Live demo</span>
+        <span className="vault-steps" aria-label="Demo progress">
+          <span className={`vault-step${stepStored ? " is-done" : ""}`}>Store</span>
+          <span className={`vault-step${stepStored ? " is-done" : ""}`}>Seal</span>
+          <span className={`vault-step${stepRecalled ? " is-done" : ""}`}>Recall</span>
+          <span className={`vault-step${audit.length > 0 ? " is-done" : ""}`}>Audit</span>
+          <span className={`vault-step${triedWrong ? " is-wrong" : ""}`}>Wrong tenant</span>
+        </span>
+      </div>
       <div className="vault-head">
         <div>
           <h2>The vault, live in your browser</h2>
@@ -518,12 +624,16 @@ function DemoVault() {
         <SealStamp />
       </div>
 
-      <p className="demo-badge">
-        <strong>Live demo — runs in your browser, nothing leaves this page.</strong> Field
-        names, endpoints and audit actions match the real API. The encryption step is
-        simulated honestly: the ciphertext shown is a local SHA-256 preview, not a server
-        round-trip.
-      </p>
+      <details className="demo-note">
+        <summary>
+          <strong>Live demo — runs in your browser, nothing leaves this page.</strong>
+        </summary>
+        <p>
+          Field names, endpoints and audit actions match the real API. The encryption step is
+          simulated honestly: the ciphertext shown is a local SHA-256 preview, not a server
+          round-trip.
+        </p>
+      </details>
 
       <div className="vault-body">
         <label className="vault-label" htmlFor="demo-summary">
@@ -632,7 +742,7 @@ function DemoVault() {
                     <span className={`state-dot ${entry.dot}`} aria-hidden="true" />
                     {entry.title}
                   </h4>
-                  <p>{entry.body}</p>
+                  <div className="ledger-body">{entry.body}</div>
                   {entry.meta && <p className="ledger-meta">{entry.meta}</p>}
                 </div>
               </div>
@@ -701,7 +811,10 @@ function DemoVault() {
   );
 }
 
-/* ---------------- live health check: a real fetch, honest about failure ---------------- */
+/* ---------------- live health check: a real fetch, honest about failure ----------------
+   Round 4: one slim status line, not a panel. Same live fetch, same
+   honest "unreachable" state — but it no longer reads as a failure
+   banner sitting under the hero call to action. */
 function HealthCheck() {
   const [status, setStatus] = useState<"checking" | "live" | "unreachable">("checking");
   const [copied, setCopied] = useState(false);
@@ -730,25 +843,18 @@ function HealthCheck() {
   }
 
   return (
-    <div className="health">
-      <div className="health-head">
-        <span>Check the API is up</span>
-        <span className={`health-status ${status === "live" ? "live" : status === "unreachable" ? "down" : ""}`}>
-          {status === "checking" ? "checking…" : status === "live" ? "● live — 200 OK" : "○ unreachable from this browser"}
-        </span>
-      </div>
-      <pre>
+    <div className="health" role="status">
+      <span className={`health-dot ${status === "live" ? "live" : status === "unreachable" ? "down" : ""}`} aria-hidden="true" />
+      <span className={`health-status ${status === "live" ? "live" : status === "unreachable" ? "down" : ""}`}>
+        {status === "checking" ? "API: checking…" : status === "live" ? "API: live — 200 OK" : "API: unreachable from this browser"}
+      </span>
+      <code className="health-cmd" title={command}>
         <span className="prompt">$ </span>
         {command}
-        {"\n"}
-        {status === "live" ? `{"status":"ok"}` : status === "unreachable" ? "# no response here — run it in your terminal" : "# waiting for the API…"}
-      </pre>
-      <div className="health-foot">
-        <span>{status === "live" ? "The hosted API answered this page." : "A live check, not a hardcoded badge."}</span>
-        <button type="button" className="mini-btn" onClick={copy}>
-          {copied ? "Copied ✓" : "Copy command"}
-        </button>
-      </div>
+      </code>
+      <button type="button" className="mini-btn" onClick={copy}>
+        {copied ? "Copied ✓" : "Copy"}
+      </button>
     </div>
   );
 }
@@ -964,7 +1070,7 @@ function Landing() {
               </div>
               <div className="proof-item">
                 <strong>120</strong>
-                <span>Requests per 60 seconds, per authenticated key — then a 429, not a bill.</span>
+                <span>Requests per 60 seconds, per tenant — then a 429, not a bill.</span>
               </div>
               <div className="proof-item">
                 <strong>0</strong>
@@ -975,7 +1081,7 @@ function Landing() {
         </section>
 
         {/* ---------------- architecture: the diagram ---------------- */}
-        <section className="section" id="architecture">
+        <section className="section tint" id="architecture">
           <div className="wrap">
             <div className="section-head">
               <p className="kicker">Architecture</p>
@@ -985,53 +1091,79 @@ function Landing() {
                 keep in sync — one API, one database, one trail.
               </p>
             </div>
-            <div className="flow">
-              <div className="flow-node">
-                <p className="node-no">01</p>
-                <h3>Your agent</h3>
-                <p>
-                  <code>POST /v1/memory/store</code>, recall, update, delete. One header,{" "}
-                  <code>X-MemoryBridge-Key</code>.
-                </p>
-                <span className="node-tag">one header</span>
-              </div>
-              <div className="flow-node">
-                <p className="node-no">02</p>
-                <h3>MemoryBridge API</h3>
-                <p>
-                  Versioned REST at <code>/v1</code>. Rate limit 120 requests per 60 seconds;
-                  over quota it answers 402 with an upgrade hint.
-                </p>
-                <span className="node-tag">402, not a surprise bill</span>
-              </div>
-              <div className="flow-node is-seal">
-                <p className="node-no">03</p>
-                <h3>AES-256-GCM</h3>
-                <p>
-                  The summary is encrypted before it touches Postgres. The AAD —{" "}
-                  <code>mb:v1:tenant:user</code> — binds each ciphertext to its tenant and user.
-                  Keys are versioned.
-                </p>
-                <span className="node-tag">sealed, then stored</span>
-              </div>
-              <div className="flow-node">
-                <p className="node-no">04</p>
-                <h3>PostgreSQL</h3>
-                <p>
-                  One table of records: <code>encrypted_content</code>, <code>key_version</code>,{" "}
-                  <code>session_token_hash</code>. Only hashes of tokens are stored.
-                </p>
-                <span className="node-tag">1 database</span>
-              </div>
-              <div className="flow-node">
-                <p className="node-no">05</p>
-                <h3>Audit trail</h3>
-                <p>
-                  Every store, recall, update and delete writes an event in its own transaction
-                  — action, outcome, resource. No bodies, no secrets.
-                </p>
-                <span className="node-tag">append-only</span>
-              </div>
+            <div className="arch-figure">
+              <div className="arch-rail" aria-hidden="true" />
+              <ol className="arch-stations">
+                <li className="arch-station">
+                  <span className="arch-glyph">
+                    <GlyphAgent />
+                  </span>
+                  <p className="node-no">01</p>
+                  <h3>Your agent</h3>
+                  <p>
+                    <code>POST /v1/memory/store</code>, recall, update, delete. One header,{" "}
+                    <code>X-MemoryBridge-Key</code>.
+                  </p>
+                  <span className="node-tag">one header</span>
+                </li>
+                <li className="arch-station">
+                  <span className="arch-glyph">
+                    <GlyphApi />
+                  </span>
+                  <p className="node-no">02</p>
+                  <h3>MemoryBridge API</h3>
+                  <p>
+                    Versioned REST at <code>/v1</code>. Rate limit 120 requests per 60 seconds
+                    per tenant — over it, 429 + <code>Retry-After</code>. Over your plan&apos;s
+                    quota, 402 with an upgrade hint.
+                  </p>
+                  <span className="node-tag">429 for speed, 402 for quota</span>
+                </li>
+                <li className="arch-station is-seal">
+                  <span className="arch-glyph">
+                    <GlyphSeal />
+                  </span>
+                  <p className="node-no">03</p>
+                  <h3>AES-256-GCM</h3>
+                  <p>
+                    The summary is encrypted before it touches Postgres. The AAD —{" "}
+                    <code>mb:v1:tenant:user</code> — binds each ciphertext to its tenant and user.
+                    Keys are versioned.
+                  </p>
+                  <div className="enc-mini" aria-label="Encryption step">
+                    <span>plaintext</span>
+                    <i aria-hidden="true">→</i>
+                    <span className="enc-mini-seal">AES-256-GCM</span>
+                    <i aria-hidden="true">→</i>
+                    <span>base64</span>
+                  </div>
+                  <span className="node-tag">sealed, then stored</span>
+                </li>
+                <li className="arch-station">
+                  <span className="arch-glyph">
+                    <GlyphDb />
+                  </span>
+                  <p className="node-no">04</p>
+                  <h3>PostgreSQL</h3>
+                  <p>
+                    One table of records: <code>encrypted_content</code>, <code>key_version</code>,{" "}
+                    <code>session_token_hash</code>. Only hashes of tokens are stored.
+                  </p>
+                  <span className="node-tag">1 database</span>
+                </li>
+                <li className="arch-station">
+                  <span className="arch-glyph">
+                    <GlyphAudit />
+                  </span>
+                  <p className="node-no">05</p>
+                  <h3>Audit trail</h3>
+                  <p>
+                    Every store, recall, update and delete writes an event in its own transaction
+                    — action, outcome, resource. No bodies, no secrets.
+                  </p>
+                  <span className="node-tag">append-only</span>
+                </li>
+              </ol>
             </div>
             <p className="flow-caption">
               <b>What Postgres actually holds:</b> a row is a hash, a stage, a ciphertext and a
@@ -1045,7 +1177,7 @@ function Landing() {
                 {"\n"}
                 <span className="k">stage</span>               &quot;onboarding&quot;
                 {"\n"}
-                <span className="k">encrypted_content</span>   base64(nonce ‖ ciphertext): &quot;3Kx9…Qm2=&quot;  <span className="s">← plaintext never reaches the disk</span>
+                <span className="k">encrypted_content</span>   base64(nonce ‖ ciphertext ‖ tag): &quot;3Kx9…Qm2=&quot;  <span className="s">← plaintext never reaches the disk</span>
                 {"\n"}
                 <span className="k">key_version</span>         2
               </pre>
@@ -1164,6 +1296,54 @@ function Landing() {
                 touched — and nothing it shouldn&apos;t contain.
               </p>
             </div>
+            {/* The encryption flow, drawn step by step. Numbers are from
+                app/security.py: nonce = os.urandom(12), GCM tag = 16 bytes,
+                packed = base64(nonce ‖ ciphertext ‖ tag). "Prefers Farsi
+                docs." is 19 characters, so its packed value is
+                12 + 19 + 16 = 47 bytes → 64 base64 characters. */}
+            <div className="enc-flow">
+              <div className="enc-step">
+                <span className="enc-no">1</span>
+                <h4>Plaintext, in memory only</h4>
+                <p className="enc-plain">&quot;Prefers Farsi docs.&quot; · 19 characters</p>
+                <p>
+                  The summary arrives over HTTPS and is never written down in the clear.
+                </p>
+              </div>
+              <span className="enc-arrow" aria-hidden="true">
+                →
+              </span>
+              <div className="enc-step is-core">
+                <span className="enc-no">2</span>
+                <h4>AES-256-GCM seals it</h4>
+                <ul>
+                  <li>
+                    <b>Key</b> — versioned per tenant, active version <b>v2</b>
+                  </li>
+                  <li>
+                    <b>Nonce</b> — 12 fresh random bytes, every record
+                  </li>
+                  <li>
+                    <b>AAD</b> — <code>mb:v1:tenant:user</code>, binding the ciphertext to its
+                    owner
+                  </li>
+                </ul>
+              </div>
+              <span className="enc-arrow" aria-hidden="true">
+                →
+              </span>
+              <div className="enc-step">
+                <span className="enc-no">3</span>
+                <h4>Packed for Postgres</h4>
+                <PackedBar plainBytes={19} />
+              </div>
+            </div>
+            <p className="enc-fail">
+              <b>Same packed bytes, different AAD:</b>{" "}
+              <code>mb:v1:other:user</code> → the GCM tag check fails —{" "}
+              <span className="fail-mark">decrypt fails, nothing is returned.</span> On the API a
+              wrong tenant never gets that far: the lookup itself answers 404.
+            </p>
             <div className="security-grid">
               <div>
                 <div className="audit-board">
@@ -1174,13 +1354,13 @@ function Landing() {
                   <div className="audit-lines">
                     <div className="audit-line">
                       <span className="ts">14:02:11Z</span> · <b>memory.store</b> ·{" "}
-                      <span className="ok">success</span> · tenant=acme · actor=service_key:mb_live_…4f2a ·
-                      resource=memory/9c41…
+                      <span className="ok">success</span> · tenant=acme ·{" "}
+                      actor=service_key:mb_live_…4f2a · resource=memory/9c41…
                     </div>
                     <div className="audit-line">
                       <span className="ts">14:02:14Z</span> · <b>memory.recall</b> ·{" "}
-                      <span className="ok">success</span> · tenant=acme · actor=service_key:mb_live_…4f2a ·
-                      resource=memory/9c41…
+                      <span className="ok">success</span> · tenant=acme ·{" "}
+                      actor=service_key:mb_live_…4f2a · resource=memory/9c41…
                     </div>
                     <div className="audit-line">
                       <span className="ts">14:03:02Z</span> · <b>memory.recall</b> ·{" "}
@@ -1189,14 +1369,28 @@ function Landing() {
                     </div>
                     <div className="audit-line">
                       <span className="ts">14:04:40Z</span> · <b>memory.delete</b> ·{" "}
-                      <span className="ok">success</span> · tenant=acme · actor=service_key:mb_live_…4f2a ·
-                      resource=memory/9c41…
+                      <span className="ok">success</span> · tenant=acme ·{" "}
+                      actor=service_key:mb_live_…4f2a · resource=memory/9c41…
                     </div>
                   </div>
-                  <p className="audit-note">
-                    What never appears in a line above: a summary, a token, a key. Audit writes
-                    run in their own transaction, so a rollback of the business call cannot erase
-                    the record of it.
+                </div>
+                <div className="audit-fig">
+                  <span className="audit-fig-label">One audit_events row holds</span>
+                  <div className="field-chips">
+                    <span>tenant_id</span>
+                    <span>actor_type</span>
+                    <span>actor_id</span>
+                    <span>action</span>
+                    <span>outcome</span>
+                    <span>resource_type</span>
+                    <span>resource_id</span>
+                    <span>request_id</span>
+                    <span>created_at</span>
+                  </div>
+                  <p>
+                    Never in a row: <s>a summary</s> · <s>a token</s> · <s>a key</s>. Audit
+                    writes use their own session, so a rollback of the business call cannot
+                    erase the record of it.
                   </p>
                 </div>
               </div>
@@ -1208,7 +1402,8 @@ function Landing() {
                   <p>
                     Plaintext summaries never reach the database. Encryption keys are versioned,
                     and each record&apos;s authenticated data binds it to its tenant and user — a
-                    record decrypted under the wrong tenant simply fails.
+                    record decrypted with any other tenant or user in the AAD fails the GCM tag
+                    check.
                   </p>
                 </div>
                 <div>
@@ -1216,8 +1411,9 @@ function Landing() {
                     <span>02 /</span> Peppered HMAC for every credential
                   </h3>
                   <p>
-                    User and session tokens and service keys are stored as peppered HMAC-SHA256
-                    hashes (v2). Tokens are never stored in a recoverable form.
+                    User and session tokens, and every newly issued service key, are stored as
+                    peppered HMAC-SHA256 hashes (v2). Legacy v1 service keys — plain SHA-256 —
+                    still verify, so existing keys keep working.
                   </p>
                 </div>
                 <div>
@@ -1225,24 +1421,57 @@ function Landing() {
                     <span>03 /</span> Rate limits and size limits
                   </h3>
                   <p>
-                    120 requests per 60 seconds per authenticated key, with 429 +{" "}
-                    <code>Retry-After</code>. Request bodies are size-limited; security headers
-                    are set on every response.
+                    120 requests per 60 seconds per tenant, with 429 +{" "}
+                    <code>Retry-After</code>. Over your plan&apos;s monthly quota the answer is
+                    402, not a surprise bill. Request bodies are capped at 256 KiB by default;
+                    security headers are set on every response.
                   </p>
                 </div>
               </div>
             </div>
+            {/* Credentials, drawn as hashes — from app/security.py and
+                app/config.py. New service keys are v2 (peppered HMAC);
+                legacy v1 keys are plain SHA-256 and still verify, so
+                existing keys keep working. */}
+            <div className="cred-flow" aria-label="How credentials are stored">
+              <div className="cred-row">
+                <span className="cred-who">user + session tokens</span>
+                <i aria-hidden="true">→</i>
+                <code>HMAC-SHA256(pepper, token)</code>
+                <i aria-hidden="true">→</i>
+                <span>64 hex chars, stored</span>
+              </div>
+              <div className="cred-row">
+                <span className="cred-who">service keys · v2, new</span>
+                <i aria-hidden="true">→</i>
+                <code>HMAC-SHA256(pepper, key)</code>
+                <i aria-hidden="true">→</i>
+                <span>64 hex chars, stored</span>
+              </div>
+              <div className="cred-row is-legacy">
+                <span className="cred-who">service keys · v1, legacy</span>
+                <i aria-hidden="true">→</i>
+                <code>SHA-256(key)</code>
+                <i aria-hidden="true">→</i>
+                <span className="cred-tag">still verifies — existing keys keep working</span>
+              </div>
+              <p className="cred-note">
+                Rotating TOKEN_HASH_PEPPER invalidates v2 hashes and token hashes — those keys
+                must be re-issued. Nothing is ever stored in a recoverable form.
+              </p>
+            </div>
             <p className="honest-note">
               <strong>Honest security:</strong> MemoryBridge does not claim SOC 2 or HIPAA
               certification, zero-knowledge encryption, or enterprise SSO — those need a formal
-              audit and follow-on design. What it does claim is in the code above, and the audit
-              log is yours to inspect.
+              audit and follow-on design. &ldquo;Append-only&rdquo; is a code convention, not a
+              database constraint: the API has no path that deletes or rewrites an audit row.
+              What it does claim is in the figures above, and the audit log is yours to inspect.
             </p>
           </div>
         </section>
 
         {/* ---------------- deployment ---------------- */}
-        <section className="section" id="deploy">
+        <section className="section tint" id="deploy">
           <div className="wrap">
             <div className="section-head">
               <p className="kicker">Deployment</p>
@@ -1309,7 +1538,7 @@ function Landing() {
                     key={plan.id}
                     role="option"
                     aria-selected={selected}
-                    className={`plan${selected ? " is-active" : ""}`}
+                    className={`plan${selected ? " is-active" : ""}${plan.id === "starter" ? " plan-featured" : ""}`}
                     onClick={() => setActivePlan(plan.id)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") setActivePlan(plan.id);
@@ -1569,8 +1798,7 @@ function Landing() {
             </span>
           </div>
           <p className="footer-credits">
-            Type: IBM Plex Mono and IBM Plex Sans, SIL Open Font License 1.1. Every section is
-            visible on load — nothing on this page waits for a scroll to appear.
+            Type: IBM Plex Sans and IBM Plex Mono, SIL Open Font License 1.1.
           </p>
         </div>
       </footer>
