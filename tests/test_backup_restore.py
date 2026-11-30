@@ -318,7 +318,7 @@ def test_pg_dump_restore_roundtrip_on_scratch_postgres(tmp_path, monkeypatch):
         ).scalar_one() == FAKE_CIPHERTEXT_1
         assert conn.execute(
             text("SELECT version_num FROM alembic_version")
-        ).scalar_one() == "0008_stripe_webhook_inbox"
+        ).scalar_one() == "0009_api_key_hash_version"
     # Clean up the scratch DB contents for the next run.
     Base.metadata.drop_all(bind=engine)
 

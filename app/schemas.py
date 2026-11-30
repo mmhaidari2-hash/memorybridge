@@ -96,6 +96,7 @@ class ApiKeyResponse(BaseModel):
     tenant_id: str
     name: str
     key_prefix: str
+    key_hash_version: int = 1
     status: str
     created_at: str
     revoked_at: Optional[str] = None

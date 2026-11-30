@@ -5,7 +5,13 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.auth_context import AuthContext
-from app.config import api_key_prefix, get_settings, hash_service_api_key
+from app.config import (
+    api_key_prefix,
+    get_settings,
+    hash_service_api_key,
+    hash_service_api_key_v1,
+    verify_service_api_key_hash,
+)
 from app.database import get_db
 from app.models import ServiceApiKey, Tenant, utc_now
 from app.rate_limit import rate_limiter
@@ -25,15 +31,25 @@ def verify_service_api_key(
         raise HTTPException(status_code=401, detail="Missing service API key")
 
     settings = get_settings()
-    supplied_hash = hash_service_api_key(x_memorybridge_key)
+    # A stored key may be v1 (plain SHA-256) or v2 (peppered HMAC). Look
+    # the presented key up under both formulas, then let the row's stored
+    # version decide which formula must match — a hash that only matches
+    # the other version's formula is an inconsistent row and fails closed.
+    v1_hash = hash_service_api_key_v1(x_memorybridge_key)
+    v2_hash = hash_service_api_key(x_memorybridge_key)
 
     # 1) Durable DB-backed keys (revocable).
     db_key = (
         db.query(ServiceApiKey)
-        .filter(ServiceApiKey.key_hash == supplied_hash)
+        .filter(ServiceApiKey.key_hash.in_([v1_hash, v2_hash]))
         .first()
     )
     if db_key is not None:
+        if not verify_service_api_key_hash(
+            x_memorybridge_key, db_key.key_hash, db_key.key_hash_version
+        ):
+            raise HTTPException(status_code=401, detail="Invalid service API key")
+        supplied_hash = v2_hash if db_key.key_hash_version == 2 else v1_hash
         if db_key.status != "active":
             raise HTTPException(status_code=401, detail="Invalid service API key")
 
@@ -58,6 +74,9 @@ def verify_service_api_key(
         return ctx
 
     # 2) Bootstrap env keys → default tenant (for initial deploy / CI).
+    # Env key hashes are computed at boot with the v2 formula, so the
+    # presented key is compared as v2 here.
+    supplied_hash = v2_hash
     env_valid = any(
         _compare_hash(supplied_hash, expected)
         for expected in settings.env_service_key_hashes

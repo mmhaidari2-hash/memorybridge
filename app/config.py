@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import hmac
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -125,11 +126,28 @@ def _parse_keyring() -> EncryptionKeyring:
     return EncryptionKeyring(keys=keys, active_version=active_version)
 
 
+# Versioned hashes for service/admin API keys.
+# v1 = legacy plain SHA-256 (no pepper). Stored v1 hashes keep verifying
+# so existing keys do not break; new keys are issued as v2.
+# v2 = HMAC-SHA256 with the token pepper (same pepper as user/session
+# tokens). Rotating TOKEN_HASH_PEPPER invalidates v2 hashes (and token
+# hashes) — v2 keys must then be re-issued, same as tokens.
+API_KEY_HASH_VERSION_V1 = 1
+API_KEY_HASH_VERSION_V2 = 2
+CURRENT_API_KEY_HASH_VERSION = API_KEY_HASH_VERSION_V2
+
+
 def _hash_api_key(key: str) -> str:
+    """Legacy v1 hash: plain SHA-256. Kept for verifying stored v1 keys."""
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-def _parse_env_service_keys() -> FrozenSet[str]:
+def _hash_api_key_v2(key: str, pepper: bytes) -> str:
+    """v2 hash: HMAC-SHA256 with the token pepper."""
+    return hmac.new(pepper, key.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _parse_env_service_keys(pepper: bytes) -> FrozenSet[str]:
     raw = os.getenv("SERVICE_API_KEYS", "").strip()
     keys = [item.strip() for item in raw.split(",") if item.strip()]
     if not keys:
@@ -137,16 +155,16 @@ def _parse_env_service_keys() -> FrozenSet[str]:
     for key in keys:
         if len(key) < 24:
             raise RuntimeError("SERVICE_API_KEYS entries must be at least 24 characters")
-    return frozenset(_hash_api_key(key) for key in keys)
+    return frozenset(_hash_api_key_v2(key, pepper) for key in keys)
 
 
-def _parse_admin_key() -> str | None:
+def _parse_admin_key(pepper: bytes) -> str | None:
     raw = os.getenv("ADMIN_API_KEY", "").strip()
     if not raw:
         return None
     if len(raw) < 32:
         raise RuntimeError("ADMIN_API_KEY must be at least 32 characters")
-    return _hash_api_key(raw)
+    return _hash_api_key_v2(raw, pepper)
 
 
 def _parse_pepper() -> bytes:
@@ -237,12 +255,15 @@ def get_settings() -> Settings:
     public_base_url = (
         os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").strip() or "http://localhost:8000"
     ).rstrip("/")
+    # The token pepper is parsed before the env/admin key hashes because
+    # v2 key hashes are HMACs keyed by that pepper.
+    pepper = _parse_pepper()
     return Settings(
         database_url=_parse_database_url(),
         keyring=_parse_keyring(),
-        env_service_key_hashes=_parse_env_service_keys(),
-        admin_api_key_hash=_parse_admin_key(),
-        token_hash_pepper=_parse_pepper(),
+        env_service_key_hashes=_parse_env_service_keys(pepper),
+        admin_api_key_hash=_parse_admin_key(pepper),
+        token_hash_pepper=pepper,
         rate_limit=_parse_rate_limit(),
         default_tenant_slug=os.getenv("DEFAULT_TENANT_SLUG", "default").strip() or "default",
         max_request_bytes=_parse_max_request_bytes(),
@@ -265,7 +286,30 @@ def clear_settings_cache() -> None:
 
 
 def hash_service_api_key(key: str) -> str:
+    """Hash for NEW service/admin API keys: v2 HMAC-peppered with the token pepper."""
+    return _hash_api_key_v2(key, get_settings().token_hash_pepper)
+
+
+def hash_service_api_key_v1(key: str) -> str:
+    """Legacy v1 hash (plain SHA-256). Kept so stored v1 keys keep verifying."""
     return _hash_api_key(key)
+
+
+def verify_service_api_key_hash(key: str, stored_hash: str, stored_version: int | None) -> bool:
+    """Version-aware check for a stored DB key hash.
+
+    v1 rows verify with plain SHA-256, v2 rows with the peppered HMAC.
+    An unknown version, or a hash that matches only the other version's
+    formula, fails closed.
+    """
+    version = stored_version if stored_version is not None else API_KEY_HASH_VERSION_V1
+    if version == API_KEY_HASH_VERSION_V2:
+        expected = _hash_api_key_v2(key, get_settings().token_hash_pepper)
+    elif version == API_KEY_HASH_VERSION_V1:
+        expected = _hash_api_key(key)
+    else:
+        return False
+    return hmac.compare_digest(expected, stored_hash)
 
 
 def api_key_prefix(key: str) -> str:

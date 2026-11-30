@@ -45,7 +45,7 @@ def test_repair_stamps_only_a_database_it_built_from_empty(tmp_path, monkeypatch
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     finally:
         conn.close()
-    assert version == "0008_stripe_webhook_inbox"
+    assert version == "0009_api_key_hash_version"
 
 
 def test_repair_never_stamps_a_database_that_already_had_tables(tmp_path, monkeypatch):
