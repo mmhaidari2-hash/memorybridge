@@ -31,13 +31,7 @@ const PLANS: Plan[] = [
     name: "Free",
     price: "$0",
     blurb: "Try it on your own project.",
-    features: [
-      "1,000 ops / month",
-      "100 encrypted memories",
-      "Single tenant",
-      "AES-256-GCM on every plan",
-      "Append-only audit",
-    ],
+    features: ["1,000 ops / month", "100 encrypted memories", "Single tenant", "AES-256-GCM on every plan", "Append-only audit"],
     cta: "Start free",
   },
   {
@@ -45,13 +39,7 @@ const PLANS: Plan[] = [
     name: "Starter",
     price: "$49",
     blurb: "For products with real users.",
-    features: [
-      "50,000 ops / month",
-      "10,000 memories",
-      "Revocable + rotatable API keys",
-      "Stripe checkout",
-      "Everything in Free",
-    ],
+    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", "Stripe checkout", "Everything in Free"],
     cta: "Choose Starter",
   },
   {
@@ -59,18 +47,10 @@ const PLANS: Plan[] = [
     name: "Growth",
     price: "$199",
     blurb: "For teams shipping AI to many customers.",
-    features: [
-      "500,000 ops / month",
-      "100,000 memories",
-      "Everything in Starter",
-      "Stripe checkout",
-      "Highest quotas in the range",
-    ],
+    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", "Stripe checkout", "Highest quotas in the range"],
     cta: "Choose Growth",
   },
 ];
-
-/* ---------------- code snippets (real API usage, from memorybridge_client.py) ---------------- */
 
 const PY_SNIPPET = [
   "from memorybridge_client import MemoryBridgeClient",
@@ -118,14 +98,7 @@ function highlight(line: string, prefix: string): ReactNode[] {
     const idx = m.index ?? 0;
     if (idx > last) out.push(line.slice(last, idx));
     const tok = m[0];
-    const cls =
-      tok.startsWith('"') || tok.startsWith("'")
-        ? "tok-str"
-        : tok.startsWith("#")
-          ? "tok-com"
-          : /^\d/.test(tok)
-            ? "tok-num"
-            : "tok-kw";
+    const cls = tok.startsWith('"') || tok.startsWith("'") ? "tok-str" : tok.startsWith("#") ? "tok-com" : /^\d/.test(tok) ? "tok-num" : "tok-kw";
     out.push(
       <span key={`${prefix}-${i}`} className={cls}>
         {tok}
@@ -139,11 +112,7 @@ function highlight(line: string, prefix: string): ReactNode[] {
 }
 
 function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 100);
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 100);
 }
 
 function utcNow(): string {
@@ -151,17 +120,16 @@ function utcNow(): string {
 }
 
 function estimateTokens(text: string): number {
-  // Rough, labelled estimate (chars ÷ 4) — the same rule the demo states.
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
 function BrandMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#211b11" />
-      <path d="M14 34c8-14 28-14 36 0" stroke="#c2400c" strokeWidth="4" strokeLinecap="round" />
-      <path d="M18 40c6-10 22-10 28 0" stroke="#f5f1e6" strokeWidth="3" strokeLinecap="round" opacity=".75" />
-      <circle cx="32" cy="24" r="4" fill="#c2400c" />
+      <rect width="64" height="64" rx="16" fill="#e85c2b" />
+      <path d="M14 34c8-14 28-14 36 0" stroke="#141210" strokeWidth="4" strokeLinecap="round" />
+      <path d="M18 40c6-10 22-10 28 0" stroke="#f4f1ea" strokeWidth="3" strokeLinecap="round" opacity=".85" />
+      <circle cx="32" cy="24" r="4" fill="#141210" />
     </svg>
   );
 }
@@ -174,13 +142,48 @@ function SealStamp() {
       <defs>
         <path id="seal-circle" d="M50,50 m-36,0 a36,36 0 1,1 72,0 a36,36 0 1,1 -72,0" fill="none" />
       </defs>
-      <circle cx="50" cy="50" r="48" fill="none" stroke="#c2400c" strokeWidth="1.5" />
-      <circle cx="50" cy="50" r="26" fill="none" stroke="#f5f1e6" strokeWidth="1" opacity="0.5" />
-      <text fill="#f5f1e6" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2.5">
+      <circle cx="50" cy="50" r="48" fill="none" stroke="#e85c2b" strokeWidth="1.5" />
+      <circle cx="50" cy="50" r="26" fill="none" stroke="#f4f1ea" strokeWidth="1" opacity="0.5" />
+      <text fill="#f4f1ea" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2.5">
         <textPath href="#seal-circle">MEMORYBRIDGE · APPEND-ONLY ·</textPath>
       </text>
-      <path d="M38 56c6-10 18-10 24 0" stroke="#c2400c" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <circle cx="50" cy="42" r="3.5" fill="#c2400c" />
+      <path d="M38 56c6-10 18-10 24 0" stroke="#e85c2b" strokeWidth="3" fill="none" strokeLinecap="round" />
+      <circle cx="50" cy="42" r="3.5" fill="#e85c2b" />
+    </svg>
+  );
+}
+
+/* The vault as a living object: a drawn vault door (SVG). One object,
+   carried through the page. phase: idle | sealing | sealed | denied.
+   The dial spins while sealing; the door glints when sealed; the whole
+   vault shakes and reddens when a wrong tenant is refused. Drawn, not
+   WebGL: the idea is three.js / React Three Fiber (MIT), the execution
+   is a small SVG so the build stays light and the object never fails
+   to load. */
+function VaultDoor({ phase }: { phase: "idle" | "sealing" | "sealed" | "denied" }) {
+  return (
+    <svg className={`vault-door vault-${phase}`} viewBox="0 0 220 220" role="img" aria-label={`Vault door — ${phase}`}>
+      <rect x="10" y="10" width="200" height="200" rx="28" fill="#17171a" stroke="#2a2a2e" strokeWidth="1.5" />
+      <circle cx="110" cy="110" r="78" fill="#1d1d20" stroke="#333338" strokeWidth="1.5" />
+      <circle cx="110" cy="110" r="62" fill="none" stroke="#2e2e33" strokeWidth="1" strokeDasharray="3 5" />
+      {[45, 135, 225, 315].map((a) => {
+        const rad = (a * Math.PI) / 180;
+        const x = 110 + 78 * Math.cos(rad);
+        const y = 110 + 78 * Math.sin(rad);
+        return <circle key={a} cx={x} cy={y} r="6" fill="#26262a" stroke="#3a3a40" strokeWidth="1" />;
+      })}
+      <g className="vault-dial">
+        <circle cx="110" cy="110" r="34" fill="#232327" stroke="#e85c2b" strokeWidth="2" />
+        {[0, 60, 120, 180, 240, 300].map((a) => {
+          const rad = (a * Math.PI) / 180;
+          return <line key={a} x1="110" y1="110" x2={110 + 26 * Math.cos(rad)} y2={110 + 26 * Math.sin(rad)} stroke="#f4f1ea" strokeWidth="2.5" strokeLinecap="round" opacity=".8" />;
+        })}
+        <circle cx="110" cy="110" r="7" fill="#e85c2b" />
+      </g>
+      <rect className="vault-glint" x="30" y="18" width="160" height="26" rx="13" fill="#fff" opacity="0" />
+      <text x="110" y="205" textAnchor="middle" fill="#71717a" fontSize="10" fontFamily="IBM Plex Mono, monospace" letterSpacing="3">
+        {phase === "sealed" ? "SEALED · AES-256-GCM" : phase === "denied" ? "ACCESS DENIED · 404" : phase === "sealing" ? "SEALING…" : "VAULT · IDLE"}
+      </text>
     </svg>
   );
 }
@@ -188,28 +191,23 @@ function SealStamp() {
 /* Packed value, drawn to scale — from app/security.py: nonce is 12 fresh
    random bytes, AES-GCM appends a 16-byte tag, and the stored value is
    base64(nonce ‖ ciphertext ‖ tag). For a summary of N bytes the packed
-   value is 12 + N + 16 bytes, i.e. 4·ceil((28 + N) / 3) base64 chars. */
-function PackedBar({ plainBytes }: { plainBytes: number }) {
+   value is 12 + N + 16 bytes, i.e. 4·ceil((28 + N) / 3) base64 chars.
+   Segments animate in one by one when `animate` is set (the seal ritual). */
+function PackedBar({ plainBytes, animate }: { plainBytes: number; animate?: boolean }) {
   const total = 12 + plainBytes + 16;
   const b64 = 4 * Math.ceil(total / 3);
   const pct = (n: number) => `${((n / total) * 100).toFixed(1)}%`;
   return (
     <div className="packed-bar" aria-label={`Packed value: ${total} bytes, ${b64} base64 characters`}>
-      <div className="packed-segments" aria-hidden="true">
+      <div className={`packed-segments${animate ? " anim" : ""}`} aria-hidden="true">
         <span className="packed-seg-nonce" style={{ width: pct(12) }} />
         <span className="packed-seg-cipher" style={{ width: pct(plainBytes) }} />
         <span className="packed-seg-tag" style={{ width: pct(16) }} />
       </div>
       <div className="packed-legend">
-        <span>
-          <i className="sw-nonce" /> nonce · 12 B
-        </span>
-        <span>
-          <i className="sw-cipher" /> ciphertext · {plainBytes} B
-        </span>
-        <span>
-          <i className="sw-tag" /> GCM tag · 16 B
-        </span>
+        <span><i className="sw-nonce" /> nonce · 12 B</span>
+        <span><i className="sw-cipher" /> ciphertext · {plainBytes} B</span>
+        <span><i className="sw-tag" /> GCM tag · 16 B</span>
       </div>
       <p className="packed-note">
         <b>{total} bytes → {b64} base64 characters.</b> base64(nonce ‖ ciphertext ‖ tag) — that
@@ -219,56 +217,102 @@ function PackedBar({ plainBytes }: { plainBytes: number }) {
   );
 }
 
-/* Drawn glyphs for the architecture figure — each station gets its own
-   drawn mark (terminal, gateway, seal, Postgres cylinder, audit scroll),
-   not a stock icon and not another text box. */
 function GlyphAgent() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M6 9l3 2.5L6 14" />
-      <path d="M12 14h5" />
+      <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M6 9l3 2.5L6 14" /><path d="M12 14h5" />
     </svg>
   );
 }
-
 function GlyphApi() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <path d="M4 20V10a8 8 0 0 1 16 0v10" />
-      <path d="M9 20v-6h6v6" />
-      <path d="M4 20h16" />
+      <path d="M4 20V10a8 8 0 0 1 16 0v10" /><path d="M9 20v-6h6v6" /><path d="M4 20h16" />
     </svg>
   );
 }
-
 function GlyphSeal() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M8.5 12.5c2-3.5 5-3.5 7 0" />
-      <circle cx="12" cy="8.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="8.5" /><path d="M8.5 12.5c2-3.5 5-3.5 7 0" /><circle cx="12" cy="8.5" r="1" fill="currentColor" stroke="none" />
     </svg>
   );
 }
-
 function GlyphDb() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <ellipse cx="12" cy="5.5" rx="8" ry="2.8" />
-      <path d="M4 5.5v13c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8v-13" />
-      <path d="M4 12c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8" />
+      <ellipse cx="12" cy="5.5" rx="8" ry="2.8" /><path d="M4 5.5v13c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8v-13" /><path d="M4 12c0 1.6 3.6 2.8 8 2.8s8-1.2 8-2.8" />
+    </svg>
+  );
+}
+function GlyphAudit() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <path d="M6 3h9l4 4v14H6z" /><path d="M14.5 3v5H19" /><path d="M9 12h6M9 15.5h4" />
     </svg>
   );
 }
 
-function GlyphAudit() {
+/* ---------------- bottom sheet (replaces the centred modal) ----------------
+   A sheet is a gesture state machine with a spring painted on top.
+   Grab handle drags it down to dismiss (past ~25% of height or a fast
+   flick); backdrop tap and the close button are the other ways out.
+   The page stays visible behind it — that is the whole point. */
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ startY: number; dy: number; dragging: boolean }>({ startY: 0, dy: 0, dragging: false });
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  function onPointerDown(e: React.PointerEvent) {
+    dragRef.current = { startY: e.clientY, dy: 0, dragging: true };
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  }
+  function onPointerMove(e: React.PointerEvent) {
+    if (!dragRef.current.dragging || !sheetRef.current) return;
+    const dy = Math.max(0, e.clientY - dragRef.current.startY);
+    dragRef.current.dy = dy;
+    sheetRef.current.style.transform = `translateY(${dy}px)`;
+  }
+  function onPointerUp() {
+    if (!dragRef.current.dragging) return;
+    dragRef.current.dragging = false;
+    if (!sheetRef.current) return;
+    if (dragRef.current.dy > 120) {
+      onClose();
+      return;
+    }
+    sheetRef.current.style.transform = "";
+  }
+
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-      <path d="M6 3h9l4 4v14H6z" />
-      <path d="M14.5 3v5H19" />
-      <path d="M9 12h6M9 15.5h4" />
-    </svg>
+    <div className="sheet-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="sheet"
+        ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="sheet-handle" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} aria-hidden="true">
+          <span />
+        </div>
+        <div className="sheet-head">
+          <h3>{title}</h3>
+          <button type="button" className="sheet-x" onClick={onClose} aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
   );
 }
 
@@ -307,9 +351,9 @@ type StoredMemory = {
 };
 
 const PRESETS = [
-  { label: "Prefers Farsi docs.", stage: "onboarding" },
-  { label: "Renewal on 14 March — do not auto-renew.", stage: "billing" },
-  { label: "The user's dog is called Biscuit.", stage: "personal" },
+  { label: "Prefers Farsi docs.", stage: "onboarding", tint: "#e85c2b" },
+  { label: "Renewal on 14 March — do not auto-renew.", stage: "billing", tint: "#d9a441" },
+  { label: "The user's dog is called Biscuit.", stage: "personal", tint: "#4fae7d" },
 ];
 
 const DEMO_TENANT = "acme";
@@ -325,7 +369,6 @@ async function cipherPreview(summary: string): Promise<string> {
     });
     return `${btoa(binary).slice(0, 44)}…`;
   } catch {
-    // Non-secure context fallback: a plain labelled hash, same length story.
     let h = 0x811c9dc5;
     for (let i = 0; i < summary.length; i += 1) {
       h = (h ^ summary.charCodeAt(i)) * 0x01000193;
@@ -344,7 +387,9 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-function DemoVault() {
+type VaultPhase = "idle" | "sealing" | "sealed" | "denied";
+
+function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
   const [summary, setSummary] = useState(PRESETS[0].label);
   const [stage, setStage] = useState(PRESETS[0].stage);
   const [entries, setEntries] = useState<DemoEntry[]>([]);
@@ -354,11 +399,18 @@ function DemoVault() {
   const [triedWrong, setTriedWrong] = useState(false);
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<VaultPhase>("idle");
+  const [toast, setToast] = useState<string | null>(null);
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const cancelledRef = useRef(false);
+  const touchXRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+  const undoRef = useRef<StoredMemory | null>(null);
 
   useEffect(() => {
     return () => {
       cancelledRef.current = true;
+      window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -370,25 +422,26 @@ function DemoVault() {
     return [...list, { ...entry, no: nextNo(list) }];
   }
 
+  function showToast(text: string) {
+    setToast(text);
+    window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
+  }
+
   async function storeNow(text: string, stg: string): Promise<StoredMemory | null> {
     const clean = text.trim();
     if (!clean || busy) return null;
     setBusy(true);
+    setPhase("sealing"); // optimistic: the card appears sealing immediately
     const preview = await cipherPreview(clean);
     const token = randomSessionToken();
     const created = utcNow();
     const tokens = estimateTokens(clean);
     const plainBytes = new TextEncoder().encode(clean).length;
-    const mem: StoredMemory = {
-      sessionToken: token,
-      summary: clean,
-      stage: stg,
-      cipherPreview: preview,
-      tokens,
-      createdAt: created,
-    };
+    const mem: StoredMemory = { sessionToken: token, summary: clean, stage: stg, cipherPreview: preview, tokens, createdAt: created };
     setStored(mem);
     setRecalled(null);
+    setPhase("sealed");
     setEntries((prev) =>
       pushEntry(
         pushEntry(prev, {
@@ -419,9 +472,8 @@ function DemoVault() {
               On the real API the summary is encrypted with <b>AES-256-GCM</b> and the
               authenticated data binds it to tenant + user. Here, in your browser, the
               preview below is a SHA-256 digest standing in for the ciphertext — the
-              shape is the same, the key is not real. The bar is the shape of the real
-              packed value for this summary:
-              <PackedBar plainBytes={plainBytes} />
+              shape is the same, the key is not real.
+              <PackedBar plainBytes={plainBytes} animate />
             </>
           ),
           meta: (
@@ -470,8 +522,7 @@ function DemoVault() {
         ),
         meta: (
           <>
-            session_token <b>{current.sessionToken}</b> · stage <b>{current.stage}</b> ·{" "}
-            {utcNow()}
+            session_token <b>{current.sessionToken}</b> · stage <b>{current.stage}</b> · {utcNow()}
           </>
         ),
       }),
@@ -492,6 +543,8 @@ function DemoVault() {
   function wrongTenant() {
     if (!stored || busy) return;
     setTriedWrong(true);
+    setPhase("denied");
+    window.setTimeout(() => setPhase(stored ? "sealed" : "idle"), 1100);
     setEntries((prev) =>
       pushEntry(prev, {
         dot: "denied",
@@ -526,9 +579,11 @@ function DemoVault() {
 
   function deleteNow() {
     if (!stored || busy) return;
-    const token = stored.sessionToken;
+    const mem = stored;
+    const token = mem.sessionToken;
     setStored(null);
     setRecalled(null);
+    setPhase("idle");
     setEntries((prev) =>
       pushEntry(prev, {
         dot: "deleted",
@@ -562,6 +617,30 @@ function DemoVault() {
         ),
       },
     ]);
+    // Undo instead of confirm: the delete already happened; one tap brings it back.
+    showToast("Memory deleted");
+    undoRef.current = mem;
+  }
+
+  function undoDelete() {
+    const mem = undoRef.current;
+    if (!mem) return;
+    undoRef.current = null;
+    setStored(mem);
+    setPhase("sealed");
+    setToast(null);
+    setEntries((prev) =>
+      pushEntry(prev, {
+        dot: "stored",
+        title: <>Restored — undo delete</>,
+        body: <>The memory card is back in the vault, same session token.</>,
+        meta: (
+          <>
+            session_token <b>{mem.sessionToken}</b> · {utcNow()}
+          </>
+        ),
+      }),
+    );
   }
 
   function reset() {
@@ -573,6 +652,8 @@ function DemoVault() {
     setTriedWrong(false);
     setRunning(false);
     setBusy(false);
+    setPhase("idle");
+    setToast(null);
   }
 
   async function runExample() {
@@ -598,42 +679,56 @@ function DemoVault() {
   const canRecall = stored !== null && !running;
   const canDelete = stored !== null && !running;
   const stepStored = entries.some((e) => e.dot === "stored");
+  const stepSealed = entries.some((e) => e.dot === "sealed");
   const stepRecalled = entries.some((e) => e.dot === "recalled");
+  const rail = [
+    { key: "store", label: "Store", done: stepStored, active: phase === "sealing" },
+    { key: "seal", label: "Seal", done: stepSealed, active: phase === "sealing" },
+    { key: "recall", label: "Recall", done: stepRecalled, active: false },
+    { key: "audit", label: "Audit", done: audit.length > 0, active: false },
+  ];
+
+  function onVaultPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.pointerType === "touch") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({ rx: -py * 4, ry: px * 4 });
+  }
 
   return (
     <div className="vault" aria-label="Interactive MemoryBridge demo">
-      <div className="vault-topbar">
-        <span className="live-dot" aria-hidden="true" />
-        <span>Live demo</span>
-        <span className="vault-steps" aria-label="Demo progress">
-          <span className={`vault-step${stepStored ? " is-done" : ""}`}>Store</span>
-          <span className={`vault-step${stepStored ? " is-done" : ""}`}>Seal</span>
-          <span className={`vault-step${stepRecalled ? " is-done" : ""}`}>Recall</span>
-          <span className={`vault-step${audit.length > 0 ? " is-done" : ""}`}>Audit</span>
-          <span className={`vault-step${triedWrong ? " is-wrong" : ""}`}>Wrong tenant</span>
-        </span>
-      </div>
-      <div className="vault-head">
-        <div>
-          <h2>The vault, live in your browser</h2>
-          <p>
-            Not a screenshot. Store a memory, watch it seal, recall it — and try to steal it
-            from another tenant.
+      <div className="vault-top">
+        <div
+          className="vault-object"
+          onPointerMove={onVaultPointerMove}
+          onPointerLeave={() => setTilt({ rx: 0, ry: 0 })}
+          style={{ transform: `perspective(700px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)` }}
+        >
+          <VaultDoor phase={phase} />
+        </div>
+        <div className="vault-intro">
+          <p className="vault-kicker">
+            <span className="live-dot" aria-hidden="true" /> The vault, live in your browser
           </p>
+          <p className="vault-sub">
+            Type a memory. Watch it seal. Recall it — and try to steal it from another tenant.
+          </p>
+          {/* The time rail (Tiimo lesson): one memory's life as touchable blocks. */}
+          <ol className="time-rail" aria-label="One memory's life">
+            {rail.map((s, i) => (
+              <li key={s.key} className={`rail-block${s.done ? " is-done" : ""}${s.active ? " is-active" : ""}`}>
+                <span className="rail-no">{i + 1}</span> {s.label}
+              </li>
+            ))}
+            <li className={`rail-block rail-wrong${triedWrong ? " is-done" : ""}`}>Wrong tenant</li>
+          </ol>
+          <button type="button" className="link-quiet" onClick={onWhatIsSimulated}>
+            What runs here, and what is simulated?
+          </button>
         </div>
         <SealStamp />
       </div>
-
-      <details className="demo-note">
-        <summary>
-          <strong>Live demo — runs in your browser, nothing leaves this page.</strong>
-        </summary>
-        <p>
-          Field names, endpoints and audit actions match the real API. The encryption step is
-          simulated honestly: the ciphertext shown is a local SHA-256 preview, not a server
-          round-trip.
-        </p>
-      </details>
 
       <div className="vault-body">
         <label className="vault-label" htmlFor="demo-summary">
@@ -653,12 +748,7 @@ function DemoVault() {
             <label className="vault-label" htmlFor="demo-stage">
               Stage
             </label>
-            <select
-              id="demo-stage"
-              className="demo-select"
-              value={stage}
-              onChange={(e) => setStage(e.target.value)}
-            >
+            <select id="demo-stage" className="demo-select" value={stage} onChange={(e) => setStage(e.target.value)}>
               <option value="onboarding">onboarding</option>
               <option value="billing">billing</option>
               <option value="personal">personal</option>
@@ -667,42 +757,45 @@ function DemoVault() {
           </div>
           <div>
             <span className="vault-label">≈ tokens in the prompt</span>
-            <div
-              style={{
-                fontFamily: "var(--font-mono)",
-                fontSize: 14,
-                padding: "10px 0",
-                color: "var(--dark-text)",
-              }}
-            >
-              ≈ {estimateTokens(summary)} tokens <span style={{ color: "var(--dark-muted)" }}>(chars ÷ 4, estimate)</span>
+            <div className="token-count">
+              ≈ <span className="token-num">{estimateTokens(summary)}</span> tokens{" "}
+              <span className="token-note">(chars ÷ 4, estimate)</span>
             </div>
           </div>
         </div>
 
-        <div className="preset-chips" aria-label="Example memories">
-          {PRESETS.map((p) => (
+        {/* Collectible memory cards (CapWords lesson): tap one, it flies into the vault. */}
+        <div className="preset-cards" aria-label="Example memories — tap one to collect it">
+          {PRESETS.map((p, i) => (
             <button
               key={p.label}
               type="button"
-              className="preset-chip"
+              className={`preset-card${summary === p.label ? " is-picked" : ""}`}
+              style={{ "--card-tint": p.tint, transform: `rotate(${(i - 1) * 1.6}deg)` } as React.CSSProperties}
               onClick={() => {
                 setSummary(p.label);
                 setStage(p.stage);
               }}
             >
+              <span className="preset-glyph" aria-hidden="true">
+                {p.stage === "onboarding" ? "◐" : p.stage === "billing" ? "▣" : "♥"}
+              </span>
               {p.label}
             </button>
           ))}
         </div>
 
+        {/* One heroic button (Detail lesson). Everything else is a secondary chip. */}
+        <button
+          type="button"
+          className="btn btn-hero-run"
+          disabled={running || busy}
+          onClick={runExample}
+        >
+          {running ? "Running the example…" : "▶ Run the example"}
+        </button>
         <div className="demo-actions">
-          <button
-            type="button"
-            className="btn btn-seal"
-            disabled={running || busy || summary.trim().length === 0}
-            onClick={() => storeNow(summary, stage)}
-          >
+          <button type="button" className="btn btn-seal" disabled={running || busy || summary.trim().length === 0} onClick={() => storeNow(summary, stage)}>
             Store memory
           </button>
           <button type="button" className="btn btn-bone" disabled={!canRecall} onClick={() => recallNow(null)}>
@@ -714,14 +807,40 @@ function DemoVault() {
           <button type="button" className="btn btn-line" disabled={!canDelete} onClick={deleteNow}>
             Delete
           </button>
-          <button type="button" className="btn btn-line" disabled={running || busy} onClick={runExample}>
-            {running ? "Running…" : "▶ Run the example"}
-          </button>
         </div>
+
+        {/* The sealed memory card: the seal ritual. It flips in, locks, glints.
+            Swipe right to recall, left to delete (touch); buttons do the same. */}
+        {stored && (
+          <div
+            className={`memory-card is-${phase === "sealing" ? "sealing" : "sealed"}`}
+            onTouchStart={(e) => {
+              touchXRef.current = e.touches[0].clientX;
+            }}
+            onTouchEnd={(e) => {
+              if (touchXRef.current === null) return;
+              const dx = e.changedTouches[0].clientX - touchXRef.current;
+              touchXRef.current = null;
+              if (dx > 60) recallNow(null);
+              else if (dx < -60) deleteNow();
+            }}
+          >
+            <span className="memory-card-lock" aria-hidden="true">
+              {phase === "sealing" ? "◌" : "✦"}
+            </span>
+            <div>
+              <p className="memory-card-text">“{stored.summary}”</p>
+              <p className="memory-card-meta">
+                {stored.stage} · <code>{stored.sessionToken}</code> · {phase === "sealing" ? "sealing…" : "sealed"}
+              </p>
+            </div>
+            <span className="memory-card-hint">swipe → recall · ← delete</span>
+          </div>
+        )}
 
         <div className="ledger" aria-live="polite">
           <div className="ledger-head">
-            <span>Ledger — one entry per step</span>
+            <span>Ledger — one card per step</span>
             {entries.length > 0 && (
               <button type="button" onClick={reset}>
                 Clear ledger
@@ -729,13 +848,15 @@ function DemoVault() {
             )}
           </div>
           {entries.length === 0 ? (
-            <p className="ledger-empty">
-              The ledger is empty. Press <b>Store memory</b> — or <b>Run the example</b> to
-              watch a full store → seal → recall play out.
-            </p>
+            <div className="ledger-skeleton" aria-label="Ledger ready">
+              <span className="sk" />
+              <span className="sk sk-short" />
+              <span className="sk" />
+              <p>Run the example — the ledger fills itself, one card per step.</p>
+            </div>
           ) : (
             entries.map((entry) => (
-              <div className="ledger-entry" key={entry.no}>
+              <div className={`ledger-card dot-${entry.dot}`} key={entry.no}>
                 <span className="ledger-no">{entry.no}</span>
                 <div>
                   <h4>
@@ -807,14 +928,56 @@ function DemoVault() {
         Demo values are illustrative; the shapes are the real API&apos;s. The real calls —
         with a real key, a real tenant and AES-256-GCM — are in the code section below.
       </p>
+
+      {toast && (
+        <div className="undo-toast" role="status">
+          {toast}
+          <button type="button" onClick={undoDelete}>
+            Undo
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-/* ---------------- live health check: a real fetch, honest about failure ----------------
-   Round 4: one slim status line, not a panel. Same live fetch, same
-   honest "unreachable" state — but it no longer reads as a failure
-   banner sitting under the hero call to action. */
+function CodeBlock() {
+  const [tab, setTab] = useState<"python" | "curl">("python");
+  const [copied, setCopied] = useState(false);
+  const lines = tab === "python" ? PY_SNIPPET : CURL_SNIPPET;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <div className="code-panel">
+      <div className="code-tabs" role="tablist" aria-label="Code language">
+        <button type="button" role="tab" aria-selected={tab === "python"} className={`code-tab${tab === "python" ? " is-active" : ""}`} onClick={() => setTab("python")}>
+          Python
+        </button>
+        <button type="button" role="tab" aria-selected={tab === "curl"} className={`code-tab${tab === "curl" ? " is-active" : ""}`} onClick={() => setTab("curl")}>
+          cURL
+        </button>
+        <button type="button" className={`copy-btn${copied ? " copied" : ""}`} onClick={copy}>
+          {copied ? "Copied ✓" : "Copy"}
+        </button>
+      </div>
+      <pre className="code-body">
+        {lines.map((line, i) => (
+          <div key={i}>{line === "" ? " " : highlight(line, `l${i}`)}</div>
+        ))}
+      </pre>
+    </div>
+  );
+}
+
+/* Live health check, kept honest but no longer on screen one: it lives
+   in the API sheet (footer link) and reports exactly what the fetch says. */
 function HealthCheck() {
   const [status, setStatus] = useState<"checking" | "live" | "unreachable">("checking");
   const [copied, setCopied] = useState(false);
@@ -859,53 +1022,6 @@ function HealthCheck() {
   );
 }
 
-function CodeBlock() {
-  const [tab, setTab] = useState<"python" | "curl">("python");
-  const [copied, setCopied] = useState(false);
-  const lines = tab === "python" ? PY_SNIPPET : CURL_SNIPPET;
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(lines.join("\n"));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      setCopied(false);
-    }
-  }
-  return (
-    <div className="code-panel">
-      <div className="code-tabs" role="tablist" aria-label="Code language">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "python"}
-          className={`code-tab${tab === "python" ? " is-active" : ""}`}
-          onClick={() => setTab("python")}
-        >
-          Python
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "curl"}
-          className={`code-tab${tab === "curl" ? " is-active" : ""}`}
-          onClick={() => setTab("curl")}
-        >
-          cURL
-        </button>
-        <button type="button" className={`copy-btn${copied ? " copied" : ""}`} onClick={copy}>
-          {copied ? "Copied ✓" : "Copy"}
-        </button>
-      </div>
-      <pre className="code-body">
-        {lines.map((line, i) => (
-          <div key={i}>{line === "" ? " " : highlight(line, `l${i}`)}</div>
-        ))}
-      </pre>
-    </div>
-  );
-}
-
 export default function App() {
   const path = typeof window !== "undefined" ? window.location.pathname : "/";
   if (path === "/billing/success") {
@@ -944,16 +1060,87 @@ function BillingResult({ kind }: { kind: "success" | "cancel" }) {
   );
 }
 
+/* The architecture story: one pinned, scrubbed walk (GSAP ScrollTrigger
+   is the idea; the execution is a sticky panel + IntersectionObserver,
+   no new dependency). The beam fills as you travel agent → audit. */
+const ARCH_STEPS = [
+  { no: "01", glyph: "agent", title: "Your agent", body: "POST /v1/memory/store, recall, update, delete. One header: X-MemoryBridge-Key.", tag: "one header" },
+  { no: "02", glyph: "api", title: "MemoryBridge API", body: "Versioned REST at /v1. Rate limit 120 requests per 60 seconds per tenant — over it, 429 + Retry-After. Over your plan's quota, 402 with an upgrade hint.", tag: "429 for speed, 402 for quota" },
+  { no: "03", glyph: "seal", title: "AES-256-GCM", body: "The summary is encrypted before it touches Postgres. The AAD — mb:v1:tenant:user — binds each ciphertext to its tenant and user. Keys are versioned.", tag: "sealed, then stored" },
+  { no: "04", glyph: "db", title: "PostgreSQL", body: "One table of records: encrypted_content, key_version, session_token_hash. Only hashes of tokens are stored.", tag: "1 database" },
+  { no: "05", glyph: "audit", title: "Audit trail", body: "Every store, recall, update and delete writes an event in its own transaction — action, outcome, resource. No bodies, no secrets.", tag: "append-only" },
+];
+
+function ArchStory() {
+  const [active, setActive] = useState(0);
+  const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
+
+  useEffect(() => {
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            const idx = Number((e.target as HTMLElement).dataset.idx);
+            setActive(idx);
+          }
+        }
+      },
+      { rootMargin: "-45% 0px -45% 0px" },
+    );
+    stepRefs.current.forEach((el) => el && obs.observe(el));
+    return () => obs.disconnect();
+  }, []);
+
+  const step = ARCH_STEPS[active];
+  const Glyph = step.glyph === "agent" ? GlyphAgent : step.glyph === "api" ? GlyphApi : step.glyph === "seal" ? GlyphSeal : step.glyph === "db" ? GlyphDb : GlyphAudit;
+
+  return (
+    <div className="story">
+      <div className="story-sticky">
+        <div className="story-beam" aria-hidden="true">
+          <span style={{ height: `${((active + 1) / ARCH_STEPS.length) * 100}%` }} />
+        </div>
+        <div className="story-now">
+          <span className="story-glyph"><Glyph /></span>
+          <p className="story-no">{step.no} / 05</p>
+          <h3>{step.title}</h3>
+          <p>{step.body}</p>
+          <span className="node-tag">{step.tag}</span>
+        </div>
+      </div>
+      <ol className="story-steps">
+        {ARCH_STEPS.map((s, i) => (
+          <li
+            key={s.no}
+            data-idx={i}
+            ref={(el) => {
+              stepRefs.current[i] = el;
+            }}
+            className={`story-step${i === active ? " is-active" : ""}${i < active ? " is-past" : ""}`}
+          >
+            <span className="story-step-no">{s.no}</span>
+            <h4>{s.title}</h4>
+            <p>{s.body}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+type SheetKind = "signup" | "compare" | "simulated" | "api" | null;
+
 function Landing() {
   const [activePlan, setActivePlan] = useState<PlanId>("starter");
   const [stripeEnabled, setStripeEnabled] = useState(false);
-  const [signupOpen, setSignupOpen] = useState(false);
+  const [sheet, setSheet] = useState<SheetKind>(null);
   const [company, setCompany] = useState("");
   const [slug, setSlug] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SignupResult | null>(null);
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     fetch(apiUrl("/v1/billing/config"))
@@ -962,13 +1149,19 @@ function Landing() {
         if (data?.stripe_enabled) setStripeEnabled(true);
       })
       .catch(() => undefined);
+    function onScroll() {
+      setScrolled(window.scrollY > 40);
+    }
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   function openSignup(plan: PlanId) {
     setActivePlan(plan);
     setError(null);
     setResult(null);
-    setSignupOpen(true);
+    setSheet("signup");
   }
 
   async function onSubmit(event: FormEvent) {
@@ -989,10 +1182,7 @@ function Landing() {
       const data = await response.json();
       if (!response.ok) {
         const detail = data?.detail;
-        const message =
-          typeof detail === "string"
-            ? detail
-            : detail?.message || "Signup failed. Check details and try again.";
+        const message = typeof detail === "string" ? detail : detail?.message || "Signup failed. Check details and try again.";
         throw new Error(message);
       }
       setResult(data as SignupResult);
@@ -1006,63 +1196,67 @@ function Landing() {
     }
   }
 
+  const plan = PLANS.find((p) => p.id === activePlan)!;
+
   return (
     <div className="site">
-      <header className="nav">
-        <div className="wrap nav-inner">
-          <a className="brand" href="#top">
-            <BrandMark />
-            MemoryBridge
-          </a>
-          <nav className="nav-links" aria-label="Main">
-            <a href="#architecture">Architecture</a>
-            <a href="#security">Security</a>
-            <a href="#pricing">Pricing</a>
-            <a href="/docs">API reference</a>
-            <button type="button" className="btn btn-seal btn-sm" onClick={() => openSignup("free")}>
-              Start free
-            </button>
-          </nav>
-        </div>
+      <div className="grain" aria-hidden="true" />
+      <header className={`nav-pill${scrolled ? " is-scrolled" : ""}`}>
+        <a className="brand" href="#top">
+          <BrandMark />
+          MemoryBridge
+        </a>
+        <nav className="nav-links" aria-label="Main">
+          <a href="#vault">Vault</a>
+          <a href="#architecture">How it works</a>
+          <a href="#security">Security</a>
+          <a href="#pricing">Pricing</a>
+          <a href="/docs">API reference</a>
+        </nav>
+        <button type="button" className="btn btn-seal btn-sm" onClick={() => openSignup("free")}>
+          Start free
+        </button>
       </header>
 
       <main>
-        {/* ---------------- hero: the demo IS the product ---------------- */}
+        {/* ---------------- hero: the vault IS the product ---------------- */}
         <section className="hero" id="top">
           <div className="wrap">
-            <div className="hero-grid">
-              <div className="hero-copy">
-                <p className="kicker">Memory infrastructure for AI agents</p>
-                <h1>
-                  Store it once. <span className="seal-word">Recall it exactly.</span>
-                </h1>
-                <p className="hero-sub">
-                  MemoryBridge is the encrypted memory layer for AI agents. Your agent stores a
-                  summary, the vault seals it with <code>AES-256-GCM</code>, and one call brings
-                  it back — for the tenant that stored it, and no one else.
-                </p>
-                <div className="cta-row">
-                  <button type="button" className="btn btn-seal" onClick={() => openSignup("free")}>
-                    Start building — free
-                  </button>
-                  <a className="btn btn-ghost" href="#code">
-                    See the code
-                  </a>
-                </div>
-                <p className="hero-note">
-                  <span className="tick">✓</span> No card required for Free · Self-host or use the cloud
-                </p>
-                <HealthCheck />
-              </div>
-              <DemoVault />
+            <p className="kicker">Memory infrastructure for AI agents</p>
+            <h1 className="hero-title">
+              Store it once. <span className="seal-word">Recall it exactly.</span>
+            </h1>
+            <p className="hero-sub">
+              Your agent stores a summary. The vault seals it with{" "}
+              <span className="nowrap">AES-256-GCM</span>. One call brings
+              it back — for the tenant that stored it, and no one else.
+            </p>
+            <div className="cta-row">
+              <button type="button" className="btn btn-seal btn-lg" onClick={() => openSignup("free")}>
+                Start building — free
+              </button>
+              <a className="btn btn-ghost btn-lg" href="#code">
+                See the code
+              </a>
+            </div>
+            <p className="hero-note">
+              <span className="tick">✓</span> No card required for Free · Self-host or use the cloud
+            </p>
+
+            <div id="vault">
+              <DemoVault onWhatIsSimulated={() => setSheet("simulated")} />
             </div>
 
             <div className="proof">
-              <div className="proof-item">
+              <div className="proof-hero">
                 <strong>
-                  256<span className="unit">-bit</span>
+                  ≈5<span className="unit"> tokens</span>
                 </strong>
-                <span>AES-GCM encryption on every record, keys versioned per tenant.</span>
+                <span>in the prompt for a recalled summary — not the whole history. (Demo summary, characters ÷ 4.)</span>
+              </div>
+              <div className="proof-item">
+                <strong>256<span className="unit">-bit</span></strong>
+                <span>AES-GCM on every record, keys versioned per tenant.</span>
               </div>
               <div className="proof-item">
                 <strong>1</strong>
@@ -1080,91 +1274,15 @@ function Landing() {
           </div>
         </section>
 
-        {/* ---------------- architecture: the diagram ---------------- */}
-        <section className="section tint" id="architecture">
+        {/* ---------------- architecture: the pinned story ---------------- */}
+        <section className="section" id="architecture">
           <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Architecture</p>
-              <h2>Between your agent and Postgres, five things happen.</h2>
-              <p className="section-lead">
-                Nothing else sits in the path. No vector database, no graph database, no cache to
-                keep in sync — one API, one database, one trail.
-              </p>
-            </div>
-            <div className="arch-figure">
-              <div className="arch-rail" aria-hidden="true" />
-              <ol className="arch-stations">
-                <li className="arch-station">
-                  <span className="arch-glyph">
-                    <GlyphAgent />
-                  </span>
-                  <p className="node-no">01</p>
-                  <h3>Your agent</h3>
-                  <p>
-                    <code>POST /v1/memory/store</code>, recall, update, delete. One header,{" "}
-                    <code>X-MemoryBridge-Key</code>.
-                  </p>
-                  <span className="node-tag">one header</span>
-                </li>
-                <li className="arch-station">
-                  <span className="arch-glyph">
-                    <GlyphApi />
-                  </span>
-                  <p className="node-no">02</p>
-                  <h3>MemoryBridge API</h3>
-                  <p>
-                    Versioned REST at <code>/v1</code>. Rate limit 120 requests per 60 seconds
-                    per tenant — over it, 429 + <code>Retry-After</code>. Over your plan&apos;s
-                    quota, 402 with an upgrade hint.
-                  </p>
-                  <span className="node-tag">429 for speed, 402 for quota</span>
-                </li>
-                <li className="arch-station is-seal">
-                  <span className="arch-glyph">
-                    <GlyphSeal />
-                  </span>
-                  <p className="node-no">03</p>
-                  <h3>AES-256-GCM</h3>
-                  <p>
-                    The summary is encrypted before it touches Postgres. The AAD —{" "}
-                    <code>mb:v1:tenant:user</code> — binds each ciphertext to its tenant and user.
-                    Keys are versioned.
-                  </p>
-                  <div className="enc-mini" aria-label="Encryption step">
-                    <span>plaintext</span>
-                    <i aria-hidden="true">→</i>
-                    <span className="enc-mini-seal">AES-256-GCM</span>
-                    <i aria-hidden="true">→</i>
-                    <span>base64</span>
-                  </div>
-                  <span className="node-tag">sealed, then stored</span>
-                </li>
-                <li className="arch-station">
-                  <span className="arch-glyph">
-                    <GlyphDb />
-                  </span>
-                  <p className="node-no">04</p>
-                  <h3>PostgreSQL</h3>
-                  <p>
-                    One table of records: <code>encrypted_content</code>, <code>key_version</code>,{" "}
-                    <code>session_token_hash</code>. Only hashes of tokens are stored.
-                  </p>
-                  <span className="node-tag">1 database</span>
-                </li>
-                <li className="arch-station">
-                  <span className="arch-glyph">
-                    <GlyphAudit />
-                  </span>
-                  <p className="node-no">05</p>
-                  <h3>Audit trail</h3>
-                  <p>
-                    Every store, recall, update and delete writes an event in its own transaction
-                    — action, outcome, resource. No bodies, no secrets.
-                  </p>
-                  <span className="node-tag">append-only</span>
-                </li>
-              </ol>
-            </div>
+            <h2>Between your agent and Postgres, five things happen.</h2>
+            <p className="section-lead">
+              Nothing else sits in the path. No vector database, no graph database, no cache to
+              keep in sync — one API, one database, one trail.
+            </p>
+            <ArchStory />
             <p className="flow-caption">
               <b>What Postgres actually holds:</b> a row is a hash, a stage, a ciphertext and a
               key version. The plaintext summary never reaches the disk — lose a session token
@@ -1185,46 +1303,56 @@ function Landing() {
           </div>
         </section>
 
-        {/* ---------------- the cost of forgetting ---------------- */}
-        <section className="section" id="problem">
+        {/* ---------------- security: six-tile bento ---------------- */}
+        <section className="section" id="security">
           <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">The problem</p>
-              <h2>Forgetting is a bill. Remembering badly is a leak.</h2>
-              <p className="section-lead">
-                Every session that starts from zero re-pays for its own history — and a shared
-                store lets one customer&apos;s facts turn up in another&apos;s answers.
-              </p>
-            </div>
-            <div className="compare">
-              <div className="compare-col without">
-                <h3>Without MemoryBridge</h3>
-                <ul>
-                  <li>Every session starts from zero — the agent re-reads the whole conversation.</li>
-                  <li>Context gets stuffed into every prompt; you pay for old history on every call.</li>
-                  <li>Facts leak across users — one shared store, no boundaries.</li>
-                  <li>Stale facts look current — nothing is versioned, nothing is audited.</li>
-                </ul>
+            <h2>Don&apos;t take our word for it. Read the trail.</h2>
+            <p className="section-lead">
+              Every claim below is a figure you can check — in the demo, in the code, in the audit log.
+            </p>
+            <div className="bento">
+              <div className="tile tile-wide">
+                <h3>AES-256-GCM seals it</h3>
+                <p>Key versioned per tenant, active version v2. Nonce — 12 fresh random bytes, every record. AAD — <code>mb:v1:tenant:user</code>, binding the ciphertext to its owner.</p>
+                <PackedBar plainBytes={19} />
               </div>
-              <div className="compare-col with">
-                <h3>
-                  With MemoryBridge <span className="mark">—</span>
-                </h3>
-                <ul>
-                  <li>One call recalls the memory — encrypted, per tenant, per user.</li>
-                  <li>
-                    Store once, recall on demand — the example above is <b>≈ 5 tokens</b> in the
-                    prompt, not the whole history.
-                  </li>
-                  <li>Tenant isolation is structural — users and memories never cross tenants.</li>
-                  <li>Every store, recall, update and delete lands in an append-only audit trail.</li>
-                </ul>
+              <div className="tile">
+                <h3>Wrong tenant gets nothing</h3>
+                <p>Same packed bytes, different AAD → the GCM tag check fails. On the API the lookup itself answers 404.</p>
+                <p className="tile-figure"><code>mb:v1:other:user</code> → <span className="fail-mark">decrypt fails, nothing returned</span></p>
+              </div>
+              <div className="tile">
+                <h3>Audit trail, append-only</h3>
+                <p>Every store, recall, update and delete writes an event in its own transaction.</p>
+                <div className="audit-lines tile-audit">
+                  <div className="audit-line"><b>memory.store</b> · <span className="ok">success</span> · tenant=acme</div>
+                  <div className="audit-line"><b>memory.recall</b> · <span className="ok">success</span> · tenant=acme</div>
+                  <div className="audit-line"><b>memory.recall</b> · <span className="no">404 — tenant=other</span></div>
+                  <div className="audit-line"><b>memory.delete</b> · <span className="ok">success</span> · tenant=acme</div>
+                </div>
+              </div>
+              <div className="tile">
+                <h3>One audit row holds</h3>
+                <div className="field-chips">
+                  <span>tenant_id</span><span>actor_type</span><span>actor_id</span><span>action</span><span>outcome</span><span>resource_type</span><span>resource_id</span><span>request_id</span><span>created_at</span>
+                </div>
+                <p>Never in a row: <s>a summary</s> · <s>a token</s> · <s>a key</s>.</p>
+              </div>
+              <div className="tile">
+                <h3>Rate limits and size limits</h3>
+                <p>120 requests per 60 seconds per tenant, with 429 + <code>Retry-After</code>. Over your plan&apos;s monthly quota the answer is 402, not a surprise bill. Bodies capped at 256 KiB by default.</p>
+              </div>
+              <div className="tile">
+                <h3>Peppered HMAC for every credential</h3>
+                <p>User and session tokens, and every newly issued service key, are stored as peppered HMAC-SHA256 hashes (v2). Legacy v1 service keys — plain SHA-256 — still verify, so existing keys keep working.</p>
+                <p className="tile-figure"><code>HMAC-SHA256(pepper, key)</code> → 64 hex chars, stored</p>
               </div>
             </div>
-            <p className="compare-note">
-              <b>About that “≈ 5 tokens”:</b> it is the estimate (characters ÷ 4) for the demo
-              summary “Prefers Farsi docs.” — yours will differ. The mechanism won&apos;t: one
-              recall, one summary, nothing else in the prompt.
+            <p className="honest-note">
+              <strong>Honest security:</strong> MemoryBridge does not claim SOC 2 or HIPAA
+              certification, zero-knowledge encryption, or enterprise SSO — those need a formal
+              audit and follow-on design. “Append-only” is a code convention, not a database
+              constraint: the API has no path that deletes or rewrites an audit row.
             </p>
           </div>
         </section>
@@ -1232,304 +1360,45 @@ function Landing() {
         {/* ---------------- code ---------------- */}
         <section className="section" id="code">
           <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Quickstart</p>
-              <h2>Eleven lines, then it works.</h2>
-              <p className="section-lead">
-                The Python client is a thin wrapper over the versioned REST API. Same calls from
-                any language that can do HTTP.
-              </p>
-            </div>
+            <h2>Eleven lines, then it works.</h2>
+            <p className="section-lead">The Python client is a thin wrapper over the versioned REST API. Same calls from any language that can do HTTP.</p>
             <div className="code-grid">
               <div>
                 <CodeBlock />
                 <ul className="code-points">
                   <li>Service keys are durable, revocable and rotatable — one header, one tenant.</li>
-                  <li>
-                    Only hashes of user and session tokens are stored. Lose a session token and
-                    it cannot be recovered from the database.
-                  </li>
-                  <li>
-                    <code>update</code>, <code>delete</code> and <code>list_sessions</code> round
-                    out the same client.
-                  </li>
+                  <li>Only hashes of user and session tokens are stored. Lose a session token and it cannot be recovered from the database.</li>
+                  <li><code>update</code>, <code>delete</code> and <code>list_sessions</code> round out the same client.</li>
                 </ul>
               </div>
-              <div className="response-panel">
-                <header>
-                  <span>POST /v1/memory/recall — response</span>
-                  <span className="status-pill ok">200 OK</span>
-                </header>
-                <pre>
-                  {"{\n"}
-                  {"  "}
-                  <span className="json-key">"session_token"</span>
-                  {": "}
-                  <span className="json-str">"ses_…"</span>
-                  {",\n  "}
-                  <span className="json-key">"stage"</span>
-                  {": "}
-                  <span className="json-str">"onboarding"</span>
-                  {",\n  "}
-                  <span className="json-key">"summary"</span>
-                  {": "}
-                  <span className="json-str">"Prefers Farsi docs."</span>
-                  {"\n}"}
-                </pre>
-                <p className="response-note">
-                  The response is the proof: the memory you stored comes back, decrypted, for the
-                  tenant that stored it — and nothing else does.
-                </p>
+              <div className="deploy-col">
+                <div className="deploy-card">
+                  <h3>Self-hosted</h3>
+                  <p>Docker + PostgreSQL on your own infrastructure. Your keys, your database, your network. Own production use is free under the licence.</p>
+                  <div className="term-snippet"><span className="prompt">$ </span>./scripts/dev_up.sh</div>
+                </div>
+                <div className="deploy-card">
+                  <h3>Hosted cloud</h3>
+                  <p>The managed API on Railway with Stripe billing. Create a tenant, copy the key once, and start metering.</p>
+                  <div className="term-snippet"><span className="prompt">$ </span>curl {API_URL}/health</div>
+                </div>
+                <button type="button" className="btn btn-line" onClick={() => setSheet("api")}>
+                  API status — live check
+                </button>
               </div>
             </div>
           </div>
         </section>
-
-        {/* ---------------- security: inspect the trail ---------------- */}
-        <section className="section dark-band" id="security">
-          <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Security</p>
-              <h2>Don&apos;t take our word for it. Read the trail.</h2>
-              <p className="section-lead">
-                The audit log is the security story: every action, its outcome, the resource it
-                touched — and nothing it shouldn&apos;t contain.
-              </p>
-            </div>
-            {/* The encryption flow, drawn step by step. Numbers are from
-                app/security.py: nonce = os.urandom(12), GCM tag = 16 bytes,
-                packed = base64(nonce ‖ ciphertext ‖ tag). "Prefers Farsi
-                docs." is 19 characters, so its packed value is
-                12 + 19 + 16 = 47 bytes → 64 base64 characters. */}
-            <div className="enc-flow">
-              <div className="enc-step">
-                <span className="enc-no">1</span>
-                <h4>Plaintext, in memory only</h4>
-                <p className="enc-plain">&quot;Prefers Farsi docs.&quot; · 19 characters</p>
-                <p>
-                  The summary arrives over HTTPS and is never written down in the clear.
-                </p>
-              </div>
-              <span className="enc-arrow" aria-hidden="true">
-                →
-              </span>
-              <div className="enc-step is-core">
-                <span className="enc-no">2</span>
-                <h4>AES-256-GCM seals it</h4>
-                <ul>
-                  <li>
-                    <b>Key</b> — versioned per tenant, active version <b>v2</b>
-                  </li>
-                  <li>
-                    <b>Nonce</b> — 12 fresh random bytes, every record
-                  </li>
-                  <li>
-                    <b>AAD</b> — <code>mb:v1:tenant:user</code>, binding the ciphertext to its
-                    owner
-                  </li>
-                </ul>
-              </div>
-              <span className="enc-arrow" aria-hidden="true">
-                →
-              </span>
-              <div className="enc-step">
-                <span className="enc-no">3</span>
-                <h4>Packed for Postgres</h4>
-                <PackedBar plainBytes={19} />
-              </div>
-            </div>
-            <p className="enc-fail">
-              <b>Same packed bytes, different AAD:</b>{" "}
-              <code>mb:v1:other:user</code> → the GCM tag check fails —{" "}
-              <span className="fail-mark">decrypt fails, nothing is returned.</span> On the API a
-              wrong tenant never gets that far: the lookup itself answers 404.
-            </p>
-            <div className="security-grid">
-              <div>
-                <div className="audit-board">
-                  <header>
-                    <span>audit_events — example lines, shapes match the real rows</span>
-                    <span>append-only</span>
-                  </header>
-                  <div className="audit-lines">
-                    <div className="audit-line">
-                      <span className="ts">14:02:11Z</span> · <b>memory.store</b> ·{" "}
-                      <span className="ok">success</span> · tenant=acme ·{" "}
-                      actor=service_key:mb_live_…4f2a · resource=memory/9c41…
-                    </div>
-                    <div className="audit-line">
-                      <span className="ts">14:02:14Z</span> · <b>memory.recall</b> ·{" "}
-                      <span className="ok">success</span> · tenant=acme ·{" "}
-                      actor=service_key:mb_live_…4f2a · resource=memory/9c41…
-                    </div>
-                    <div className="audit-line">
-                      <span className="ts">14:03:02Z</span> · <b>memory.recall</b> ·{" "}
-                      <span className="no">404 — tenant=other</span> · no audit line: a miss returns
-                      nothing, so nothing is recorded as a recall
-                    </div>
-                    <div className="audit-line">
-                      <span className="ts">14:04:40Z</span> · <b>memory.delete</b> ·{" "}
-                      <span className="ok">success</span> · tenant=acme ·{" "}
-                      actor=service_key:mb_live_…4f2a · resource=memory/9c41…
-                    </div>
-                  </div>
-                </div>
-                <div className="audit-fig">
-                  <span className="audit-fig-label">One audit_events row holds</span>
-                  <div className="field-chips">
-                    <span>tenant_id</span>
-                    <span>actor_type</span>
-                    <span>actor_id</span>
-                    <span>action</span>
-                    <span>outcome</span>
-                    <span>resource_type</span>
-                    <span>resource_id</span>
-                    <span>request_id</span>
-                    <span>created_at</span>
-                  </div>
-                  <p>
-                    Never in a row: <s>a summary</s> · <s>a token</s> · <s>a key</s>. Audit
-                    writes use their own session, so a rollback of the business call cannot
-                    erase the record of it.
-                  </p>
-                </div>
-              </div>
-              <div className="security-points">
-                <div>
-                  <h3>
-                    <span>01 /</span> AES-256-GCM, tenant + user AAD
-                  </h3>
-                  <p>
-                    Plaintext summaries never reach the database. Encryption keys are versioned,
-                    and each record&apos;s authenticated data binds it to its tenant and user — a
-                    record decrypted with any other tenant or user in the AAD fails the GCM tag
-                    check.
-                  </p>
-                </div>
-                <div>
-                  <h3>
-                    <span>02 /</span> Peppered HMAC for every credential
-                  </h3>
-                  <p>
-                    User and session tokens, and every newly issued service key, are stored as
-                    peppered HMAC-SHA256 hashes (v2). Legacy v1 service keys — plain SHA-256 —
-                    still verify, so existing keys keep working.
-                  </p>
-                </div>
-                <div>
-                  <h3>
-                    <span>03 /</span> Rate limits and size limits
-                  </h3>
-                  <p>
-                    120 requests per 60 seconds per tenant, with 429 +{" "}
-                    <code>Retry-After</code>. Over your plan&apos;s monthly quota the answer is
-                    402, not a surprise bill. Request bodies are capped at 256 KiB by default;
-                    security headers are set on every response.
-                  </p>
-                </div>
-              </div>
-            </div>
-            {/* Credentials, drawn as hashes — from app/security.py and
-                app/config.py. New service keys are v2 (peppered HMAC);
-                legacy v1 keys are plain SHA-256 and still verify, so
-                existing keys keep working. */}
-            <div className="cred-flow" aria-label="How credentials are stored">
-              <div className="cred-row">
-                <span className="cred-who">user + session tokens</span>
-                <i aria-hidden="true">→</i>
-                <code>HMAC-SHA256(pepper, token)</code>
-                <i aria-hidden="true">→</i>
-                <span>64 hex chars, stored</span>
-              </div>
-              <div className="cred-row">
-                <span className="cred-who">service keys · v2, new</span>
-                <i aria-hidden="true">→</i>
-                <code>HMAC-SHA256(pepper, key)</code>
-                <i aria-hidden="true">→</i>
-                <span>64 hex chars, stored</span>
-              </div>
-              <div className="cred-row is-legacy">
-                <span className="cred-who">service keys · v1, legacy</span>
-                <i aria-hidden="true">→</i>
-                <code>SHA-256(key)</code>
-                <i aria-hidden="true">→</i>
-                <span className="cred-tag">still verifies — existing keys keep working</span>
-              </div>
-              <p className="cred-note">
-                Rotating TOKEN_HASH_PEPPER invalidates v2 hashes and token hashes — those keys
-                must be re-issued. Nothing is ever stored in a recoverable form.
-              </p>
-            </div>
-            <p className="honest-note">
-              <strong>Honest security:</strong> MemoryBridge does not claim SOC 2 or HIPAA
-              certification, zero-knowledge encryption, or enterprise SSO — those need a formal
-              audit and follow-on design. &ldquo;Append-only&rdquo; is a code convention, not a
-              database constraint: the API has no path that deletes or rewrites an audit row.
-              What it does claim is in the figures above, and the audit log is yours to inspect.
-            </p>
-          </div>
-        </section>
-
-        {/* ---------------- deployment ---------------- */}
-        <section className="section tint" id="deploy">
-          <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Deployment</p>
-              <h2>Self-host it, or use the cloud. Same API.</h2>
-              <p className="section-lead">
-                Your data stays yours either way. Full database backups travel with you — the same
-                API, the same encryption, wherever it runs.
-              </p>
-            </div>
-            <div className="deploy-grid">
-              <div className="deploy-card">
-                <h3>Self-hosted</h3>
-                <p>
-                  Docker + PostgreSQL on your own infrastructure. Your keys, your database, your
-                  network. Own production use is free under the licence.
-                </p>
-                <ul>
-                  <li>One-command local bring-up</li>
-                  <li>Your Postgres, your backups</li>
-                  <li>No data leaves your network</li>
-                </ul>
-                <div className="term-snippet">
-                  <span className="prompt">$ </span>./scripts/dev_up.sh
-                </div>
-              </div>
-              <div className="deploy-card">
-                <h3>Hosted cloud</h3>
-                <p>
-                  The managed API on Railway with Stripe billing. Create a tenant, copy the key
-                  once, and start metering — paid upgrades go through Checkout automatically.
-                </p>
-                <ul>
-                  <li>No infrastructure to run</li>
-                  <li>Stripe checkout built in</li>
-                  <li>Same versioned API as self-hosted</li>
-                </ul>
-                <div className="term-snippet">
-                  <span className="prompt">$ </span>curl {API_URL}/health
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <hr className="accent-rule" aria-hidden="true" />
 
         {/* ---------------- pricing ---------------- */}
         <section className="section" id="pricing">
           <div className="wrap">
-            <div className="section-head">
-              <p className="kicker">Pricing</p>
-              <h2>Three plans. The encryption is the same on all of them.</h2>
-              <p className="section-lead">
-                {stripeEnabled
-                  ? "Card checkout is live. Create a tenant and pay with Stripe."
-                  : "Self-serve Free works now. Paid card checkout activates after Stripe keys are set on the server."}
-              </p>
-            </div>
+            <h2>Three plans. The encryption is the same on all of them.</h2>
+            <p className="section-lead">
+              {stripeEnabled
+                ? "Card checkout is live. Create a tenant and pay with Stripe."
+                : "Self-serve Free works now. Paid card checkout activates after Stripe keys are set on the server."}
+            </p>
             <div className="plan-grid" role="listbox" aria-label="Pricing plans">
               {PLANS.map((plan) => {
                 const selected = plan.id === activePlan;
@@ -1571,140 +1440,29 @@ function Landing() {
                 );
               })}
             </div>
-
-            <div className="compare-table-wrap">
-              <table className="compare-table">
-                <thead>
-                  <tr>
-                    <th>What&apos;s included</th>
-                    <th>Free</th>
-                    <th>Starter</th>
-                    <th>Growth</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="group-row">
-                    <td colSpan={4}>Memory &amp; usage</td>
-                  </tr>
-                  <tr>
-                    <td>Monthly operations</td>
-                    <td>1,000</td>
-                    <td>50,000</td>
-                    <td>500,000</td>
-                  </tr>
-                  <tr>
-                    <td>Max memories</td>
-                    <td>100</td>
-                    <td>10,000</td>
-                    <td>100,000</td>
-                  </tr>
-                  <tr>
-                    <td>Tenants</td>
-                    <td>1</td>
-                    <td>1 per signup</td>
-                    <td>1 per signup</td>
-                  </tr>
-                  <tr className="group-row">
-                    <td colSpan={4}>Security — on every plan</td>
-                  </tr>
-                  <tr>
-                    <td>AES-256-GCM encryption</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Tenant isolation</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Append-only audit</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Revocable + rotatable API keys</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr className="group-row">
-                    <td colSpan={4}>API &amp; operations</td>
-                  </tr>
-                  <tr>
-                    <td>Versioned REST API + Python client</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Usage metering + HTTP 402 limits</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Prometheus metrics + rate limits</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Self-hosting (Docker + Postgres)</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                  <tr>
-                    <td>Stripe checkout</td>
-                    <td>—</td>
-                    <td className="yes">✓</td>
-                    <td className="yes">✓</td>
-                  </tr>
-                </tbody>
-              </table>
+            <div className="cta-row" style={{ marginTop: "1.2rem" }}>
+              <button type="button" className="btn btn-line" onClick={() => setSheet("compare")}>
+                Compare all features
+              </button>
             </div>
 
             <div className="faq" id="faq">
               <h3 className="faq-title">Asked, answered — in the open.</h3>
               <details className="faq-item">
                 <summary>What happens when I hit my quota?</summary>
-                <p>
-                  The API returns HTTP 402 with an upgrade hint. No silent failures, no surprise
-                  bills — upgrade the tenant plan and calls resume.
-                </p>
+                <p>The API returns HTTP 402 with an upgrade hint. No silent failures, no surprise bills — upgrade the tenant plan and calls resume.</p>
               </details>
               <details className="faq-item">
                 <summary>How is my users&apos; memory encrypted?</summary>
-                <p>
-                  AES-256-GCM, with keys versioned per tenant and additional authenticated data
-                  bound to the tenant and user. Only hashes of user and session tokens are stored —
-                  lose a session token and it cannot be recovered from the database.
-                </p>
+                <p>AES-256-GCM, with keys versioned per tenant and additional authenticated data bound to the tenant and user. Only hashes of user and session tokens are stored.</p>
               </details>
               <details className="faq-item">
                 <summary>Can I self-host MemoryBridge?</summary>
-                <p>
-                  Yes — Docker + PostgreSQL, same API, same encryption. Run it on your laptop free,
-                  or use the hosted cloud and pay with Stripe.
-                </p>
+                <p>Yes — Docker + PostgreSQL, same API, same encryption. Run it on your laptop free, or use the hosted cloud and pay with Stripe.</p>
               </details>
               <details className="faq-item">
                 <summary>Do you train models on my data?</summary>
-                <p>
-                  No. MemoryBridge stores encrypted records and serves them back to your agents. It
-                  does not train models on your data.
-                </p>
-              </details>
-              <details className="faq-item">
-                <summary>What does the Free plan include?</summary>
-                <p>
-                  1,000 API operations a month, 100 encrypted memories, one tenant — no card
-                  required.
-                </p>
+                <p>No. MemoryBridge stores encrypted records and serves them back to your agents. It does not train models on your data.</p>
               </details>
             </div>
           </div>
@@ -1713,17 +1471,13 @@ function Landing() {
         {/* ---------------- final CTA ---------------- */}
         <section className="close-band">
           <div className="wrap">
-            <p className="kicker">Next step</p>
             <h2>Give your agents a memory.</h2>
-            <p className="section-lead">
-              Create a tenant, copy your API key once, and start metering. When Stripe is
-              configured, paid upgrades go through Checkout automatically.
-            </p>
+            <p className="section-lead">Create a tenant, copy your API key once, and start metering.</p>
             <div className="cta-row">
-              <button type="button" className="btn btn-seal" onClick={() => openSignup("growth")}>
+              <button type="button" className="btn btn-seal btn-lg" onClick={() => openSignup("growth")}>
                 Create tenant
               </button>
-              <a className="btn btn-ghost" href={REPO_URL}>
+              <a className="btn btn-ghost btn-lg" href={REPO_URL}>
                 View repository
               </a>
             </div>
@@ -1744,125 +1498,156 @@ function Landing() {
             <div className="footer-col">
               <h4>Product</h4>
               <ul>
-                <li>
-                  <a href="#architecture">Architecture</a>
-                </li>
-                <li>
-                  <a href="#security">Security</a>
-                </li>
-                <li>
-                  <a href="#pricing">Pricing</a>
-                </li>
-                <li>
-                  <a href="#deploy">Deployment</a>
-                </li>
+                <li><a href="#architecture">How it works</a></li>
+                <li><a href="#security">Security</a></li>
+                <li><a href="#pricing">Pricing</a></li>
+                <li><a href="#code">Code</a></li>
               </ul>
             </div>
             <div className="footer-col">
               <h4>Developers</h4>
               <ul>
+                <li><a href="/docs">API reference</a></li>
+                <li><a href={`${REPO_URL}/blob/main/memorybridge_client.py`}>Python client</a></li>
                 <li>
-                  <a href="/docs">API reference</a>
+                  <button type="button" className="link-quiet" onClick={() => setSheet("api")}>
+                    API status
+                  </button>
                 </li>
-                <li>
-                  <a href={`${REPO_URL}/blob/main/memorybridge_client.py`}>Python client</a>
-                </li>
-                <li>
-                  <a href="/health">API status</a>
-                </li>
-                <li>
-                  <a href={REPO_URL}>GitHub repository</a>
-                </li>
+                <li><a href={REPO_URL}>GitHub repository</a></li>
               </ul>
             </div>
             <div className="footer-col">
               <h4>Legal</h4>
               <ul>
-                <li>
-                  <a href={`${REPO_URL}/blob/main/LICENSE`}>Licence — BSL 1.1</a>
-                </li>
-                <li>
-                  <a href={`${REPO_URL}/blob/main/SECURITY.md`}>Security policy</a>
-                </li>
-                <li>
-                  <a href={`${REPO_URL}/blob/main/README.md`}>Documentation</a>
-                </li>
+                <li><a href={`${REPO_URL}/blob/main/LICENSE`}>Licence — BSL 1.1</a></li>
+                <li><a href={`${REPO_URL}/blob/main/SECURITY.md`}>Security policy</a></li>
+                <li><a href={`${REPO_URL}/blob/main/README.md`}>Documentation</a></li>
               </ul>
             </div>
           </div>
           <div className="footer-bottom">
             <span>© {new Date().getFullYear()} MemoryBridge</span>
-            <span>
-              BSL 1.1 — own production use free; hosted service for third parties needs a separate
-              agreement.
-            </span>
+            <span>BSL 1.1 — own production use free; hosted service for third parties needs a separate agreement.</span>
           </div>
           <p className="footer-credits">
-            Type: IBM Plex Sans and IBM Plex Mono, SIL Open Font License 1.1.
+            Type: IBM Plex Sans and IBM Plex Mono, SIL Open Font License 1.1. Motion: two spring
+            tokens (Material 3 Expressive idea, MIT sources: Motion, Lenis). Vault drawn in SVG;
+            the 3D-vault idea is three.js / React Three Fiber (MIT).
           </p>
         </div>
       </footer>
 
-      {signupOpen && (
-        <div className="modal-backdrop" role="presentation" onClick={() => !busy && setSignupOpen(false)}>
-          <div
-            className="modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Create tenant"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3>Create your MemoryBridge tenant</h3>
-            <p>
-              Plan: <strong>{activePlan}</strong>
-              {!stripeEnabled && activePlan !== "free" ? " (card checkout needs Stripe keys on server)" : ""}
-            </p>
-            {result ? (
-              <div className="signup-result">
-                <p>{result.message}</p>
-                <label>
-                  API key (copy now)
-                  <input readOnly value={result.api_key} />
-                </label>
-                <p className="key-note">Copy it now — it is shown once and never stored in plain text.</p>
-                <button type="button" className="btn btn-seal" onClick={() => setSignupOpen(false)}>
-                  Done
+      {sheet === "signup" && (
+        <Sheet title="Create your MemoryBridge tenant" onClose={() => !busy && setSheet(null)}>
+          <p>
+            Plan: <strong>{plan.name} — {plan.price} / mo</strong>
+            {!stripeEnabled && activePlan !== "free" ? " (card checkout needs Stripe keys on server)" : ""}
+          </p>
+          {result ? (
+            <div className="signup-result">
+              <p>{result.message}</p>
+              <label>
+                API key (copy now)
+                <input readOnly value={result.api_key} />
+              </label>
+              <p className="key-note">Copy it now — it is shown once and never stored in plain text.</p>
+              <button type="button" className="btn btn-seal" onClick={() => setSheet(null)}>
+                Done
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={onSubmit} className="signup-form">
+              <label>
+                Company name
+                <input
+                  required
+                  value={company}
+                  onChange={(e) => {
+                    setCompany(e.target.value);
+                    if (!slug || slug === slugify(company)) setSlug(slugify(e.target.value));
+                  }}
+                />
+              </label>
+              <label>
+                Slug
+                <input required pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" value={slug} onChange={(e) => setSlug(e.target.value)} />
+              </label>
+              <label>
+                Work email
+                <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
+              {error && <p className="form-error">{error}</p>}
+              <div className="cta-row">
+                <button className="btn btn-seal" type="submit" disabled={busy}>
+                  {busy ? "Working…" : activePlan === "free" ? "Create free tenant" : "Continue"}
+                </button>
+                <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setSheet(null)}>
+                  Cancel
                 </button>
               </div>
-            ) : (
-              <form onSubmit={onSubmit} className="signup-form">
-                <label>
-                  Company name
-                  <input
-                    required
-                    value={company}
-                    onChange={(e) => {
-                      setCompany(e.target.value);
-                      if (!slug || slug === slugify(company)) setSlug(slugify(e.target.value));
-                    }}
-                  />
-                </label>
-                <label>
-                  Slug
-                  <input required pattern="^[a-z0-9]+(?:-[a-z0-9]+)*$" value={slug} onChange={(e) => setSlug(e.target.value)} />
-                </label>
-                <label>
-                  Work email
-                  <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-                </label>
-                {error && <p className="form-error">{error}</p>}
-                <div className="cta-row">
-                  <button className="btn btn-seal" type="submit" disabled={busy}>
-                    {busy ? "Working…" : activePlan === "free" ? "Create free tenant" : "Continue"}
-                  </button>
-                  <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => setSignupOpen(false)}>
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            )}
+            </form>
+          )}
+        </Sheet>
+      )}
+
+      {sheet === "compare" && (
+        <Sheet title="Compare all features" onClose={() => setSheet(null)}>
+          <div className="compare-table-wrap">
+            <table className="compare-table">
+              <thead>
+                <tr>
+                  <th>What&apos;s included</th>
+                  <th>Free</th>
+                  <th>Starter</th>
+                  <th>Growth</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr className="group-row"><td colSpan={4}>Memory &amp; usage</td></tr>
+                <tr><td>Monthly operations</td><td>1,000</td><td>50,000</td><td>500,000</td></tr>
+                <tr><td>Max memories</td><td>100</td><td>10,000</td><td>100,000</td></tr>
+                <tr><td>Tenants</td><td>1</td><td>1 per signup</td><td>1 per signup</td></tr>
+                <tr className="group-row"><td colSpan={4}>Security — on every plan</td></tr>
+                <tr><td>AES-256-GCM encryption</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Tenant isolation</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Append-only audit</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Revocable + rotatable API keys</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr className="group-row"><td colSpan={4}>API &amp; operations</td></tr>
+                <tr><td>Versioned REST API + Python client</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Usage metering + HTTP 402 limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Prometheus metrics + rate limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Self-hosting (Docker + Postgres)</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Stripe checkout</td><td>—</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+              </tbody>
+            </table>
           </div>
-        </div>
+        </Sheet>
+      )}
+
+      {sheet === "simulated" && (
+        <Sheet title="What runs here, and what is simulated?" onClose={() => setSheet(null)}>
+          <p>
+            The demo runs entirely in your browser — nothing leaves this page. Field names,
+            endpoints, status codes and audit actions match the real API.
+          </p>
+          <p>
+            The one simulation: the browser has no server key, so the ciphertext shown is a
+            local SHA-256 preview of the summary, not a server round-trip. The shape is the
+            same; the key is not real. On the real API the summary is encrypted with
+            AES-256-GCM before it touches Postgres.
+          </p>
+        </Sheet>
+      )}
+
+      {sheet === "api" && (
+        <Sheet title="API status" onClose={() => setSheet(null)}>
+          <HealthCheck />
+          <p style={{ marginTop: "1rem" }}>
+            The hosted API lives at <code>{API_URL}</code>. <code>/health</code> answers
+            200 when it is up; <code>/docs</code> is the full API reference.
+          </p>
+        </Sheet>
       )}
     </div>
   );
