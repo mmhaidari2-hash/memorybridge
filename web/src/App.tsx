@@ -677,6 +677,22 @@ const INSPECTOR_ROWS: Array<{ session: string; type: string; status: string; tim
 
 /* ---------------- Agent dashboard diagram (sample data, labelled) ---------------- */
 function DashboardDiagram() {
+  // Isometric 3D node topology (round 10 refactor): frosted-glass agent
+  // cubes on the left send glowing fiber-optic streams through the central
+  // encrypted API gateway into layered memory-bank cylinders on the right.
+  const streams = [
+    { d: "M86 40 C 180 40, 200 110, 266 110", dur: "1.6s", begin: "0s", x: 86, y: 40 },
+    { d: "M86 110 C 180 110, 200 110, 266 110", dur: "1.9s", begin: "0.5s", x: 86, y: 110 },
+    { d: "M86 180 C 180 180, 200 110, 266 110", dur: "2.2s", begin: "1s", x: 86, y: 180 },
+    { d: "M318 110 C 340 60, 350 40, 386 40", dur: "1.7s", begin: "0.2s", x: 318, y: 110 },
+    { d: "M318 110h42", dur: "1.5s", begin: "0.7s", x: 318, y: 110 },
+    { d: "M318 110 C 340 170, 350 180, 386 180", dur: "2s", begin: "1.1s", x: 318, y: 110 },
+  ];
+  const isoCube = (cx: number, cy: number) => ({
+    top: `${cx},${cy - 26} ${cx + 26},${cy - 13} ${cx},${cy} ${cx - 26},${cy - 13}`,
+    left: `${cx - 26},${cy - 13} ${cx},${cy} ${cx},${cy + 26} ${cx - 26},${cy + 13}`,
+    right: `${cx},${cy} ${cx + 26},${cy - 13} ${cx + 26},${cy + 13} ${cx},${cy + 26}`,
+  });
   return (
     <div className="dash-diagram" aria-label="Agent nodes connect to memory banks (sample diagram)">
       <svg viewBox="0 0 560 220" fill="none" role="img" aria-label="AI agent nodes connect through the API to memory banks">
@@ -685,38 +701,71 @@ function DashboardDiagram() {
             <stop stopColor="#38BDF8" />
             <stop offset="1" stopColor="#6366F1" />
           </linearGradient>
+          <linearGradient id="dash-cube-top" x1="0" y1="0" x2="1" y2="1">
+            <stop stopColor="#7DD3FC" stopOpacity="0.5" />
+            <stop offset="1" stopColor="#38BDF8" stopOpacity="0.22" />
+          </linearGradient>
+          <linearGradient id="dash-cube-left" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#38BDF8" stopOpacity="0.28" />
+            <stop offset="1" stopColor="#1E3A8A" stopOpacity="0.28" />
+          </linearGradient>
+          <linearGradient id="dash-cube-right" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#818CF8" stopOpacity="0.32" />
+            <stop offset="1" stopColor="#312E81" stopOpacity="0.32" />
+          </linearGradient>
+          <linearGradient id="dash-bank" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#38BDF8" stopOpacity="0.28" />
+            <stop offset="1" stopColor="#6366F1" stopOpacity="0.12" />
+          </linearGradient>
+          <radialGradient id="dash-halo" cx="0.5" cy="0.5" r="0.5">
+            <stop stopColor="#818CF8" stopOpacity="0.35" />
+            <stop offset="1" stopColor="#818CF8" stopOpacity="0" />
+          </radialGradient>
         </defs>
         {[
           { x: 60, y: 40 },
           { x: 60, y: 110 },
           { x: 60, y: 180 },
-        ].map((n, i) => (
-          <g key={i} className="dash-node">
-            <path className="dash-flow" d={`M${n.x + 34} ${n.y} C 180 ${n.y}, 200 110, 266 110`} stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
-            <rect x={n.x - 26} y={n.y - 22} width="52" height="44" rx="10" fill="rgba(56,189,248,0.12)" stroke="#38BDF8" strokeWidth="1.2" />
-            <circle cx={n.x} cy={n.y - 4} r="7" stroke="#7DD3FC" strokeWidth="1.6" />
-            <path d={`M${n.x - 8} ${n.y + 12}h16`} stroke="#7DD3FC" strokeWidth="1.6" strokeLinecap="round" />
+        ].map((n, i) => {
+          const c = isoCube(n.x, n.y);
+          return (
+            <g key={i} className="dash-node">
+              <polygon points={c.top} fill="url(#dash-cube-top)" stroke="#7DD3FC" strokeWidth="1.2" strokeLinejoin="round" />
+              <polygon points={c.left} fill="url(#dash-cube-left)" stroke="#38BDF8" strokeWidth="1.2" strokeLinejoin="round" />
+              <polygon points={c.right} fill="url(#dash-cube-right)" stroke="#818CF8" strokeWidth="1.2" strokeLinejoin="round" />
+              <circle cx={n.x} cy={n.y - 2} r="6" stroke="#E0F2FE" strokeWidth="1.6" />
+              <path d={`M${n.x - 7} ${n.y + 12}h14`} stroke="#E0F2FE" strokeWidth="1.6" strokeLinecap="round" />
+            </g>
+          );
+        })}
+        {/* fiber-optic streams + live packet flow */}
+        {streams.map((s, i) => (
+          <g key={i}>
+            <path className="dash-flow" d={s.d} stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+            <circle r="3" cx={s.x} cy={s.y} fill="#67E8F9" style={{ filter: "drop-shadow(0 0 5px #38BDF8)" }}>
+              <animateMotion dur={s.dur} begin={s.begin} repeatCount="indefinite" path={s.d} />
+            </circle>
           </g>
         ))}
-        <rect x="266" y="88" width="52" height="44" rx="10" fill="rgba(99,102,241,0.16)" stroke="#818CF8" strokeWidth="1.2" />
-        <path d="M278 100l6 6-6 6M296 100l-6 6 6 6" stroke="#C7D2FE" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        <path className="dash-flow" d="M318 110h42" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
-        <path className="dash-flow" d="M318 110 C 340 60, 350 40, 386 40" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
-        <path className="dash-flow" d="M318 110 C 340 170, 350 180, 386 180" stroke="#38BDF8" strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="4 4" />
+        {/* central encrypted API gateway */}
+        <circle cx="292" cy="110" r="36" fill="url(#dash-halo)" />
+        <polygon points="292,84 314,97 314,123 292,136 270,123 270,97" fill="rgba(99,102,241,0.2)" stroke="#818CF8" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="M282 104l-6 6 6 6M302 104l6 6-6 6" stroke="#C7D2FE" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        {/* layered memory-bank cylinders */}
         {[
           { x: 386, y: 40 },
           { x: 386, y: 110 },
           { x: 386, y: 180 },
         ].map((n, i) => (
           <g key={i}>
-            <rect x={n.x} y={n.y - 22} width="52" height="44" rx="10" fill="rgba(56,189,248,0.10)" stroke="#38BDF8" strokeWidth="1.2" />
-            <ellipse cx={n.x + 26} cy={n.y - 10} rx="14" ry="5" stroke="#7DD3FC" strokeWidth="1.4" />
-            <path d={`M${n.x + 12} ${n.y - 10}v14c0 3 6 5 14 5s14-2 14-5v-14`} stroke="#7DD3FC" strokeWidth="1.4" />
-            <path d={`M${n.x + 12} ${n.y - 3}c0 3 6 5 14 5s14-2 14-5`} stroke="#7DD3FC" strokeWidth="1.4" />
+            <path d={`M${n.x + 12} ${n.y - 10}v24c0 3 6 5 14 5s14-2 14-5v-24`} fill="url(#dash-bank)" stroke="#38BDF8" strokeWidth="1.2" />
+            <ellipse cx={n.x + 26} cy={n.y - 10} rx="14" ry="5" fill="rgba(56,189,248,0.25)" stroke="#7DD3FC" strokeWidth="1.4" />
+            <path d={`M${n.x + 12} ${n.y - 3}c0 3 6 5 14 5s14-2 14-5`} stroke="#7DD3FC" strokeWidth="1.2" />
+            <path d={`M${n.x + 12} ${n.y + 4}c0 3 6 5 14 5s14-2 14-5`} stroke="#7DD3FC" strokeWidth="1.2" strokeOpacity="0.7" />
           </g>
         ))}
         <text x="60" y="212" fill="#94A3B8" fontSize="11" textAnchor="middle" fontFamily="Inter, sans-serif">AI Agent Nodes</text>
-        <text x="292" y="152" fill="#94A3B8" fontSize="11" textAnchor="middle" fontFamily="Inter, sans-serif">API</text>
+        <text x="292" y="158" fill="#94A3B8" fontSize="11" textAnchor="middle" fontFamily="Inter, sans-serif">API</text>
         <text x="412" y="212" fill="#94A3B8" fontSize="11" textAnchor="middle" fontFamily="Inter, sans-serif">Memory Banks</text>
       </svg>
     </div>
@@ -1452,11 +1501,16 @@ function Landing() {
                 </p>
               </div>
               <div className="dash-main">
-                <p className="sample-badge" role="note">
-                  ⚠ Sample data — illustrative only. The numbers below (438 agents, 293 ms,
-                  3.25k rows, 10 sessions) are invented for this preview. They are not
-                  measurements of the live service.
-                </p>
+                <div className="sample-badge sample-badge-row" role="note">
+                  <span>
+                    ⚠ Sample data — illustrative only. The numbers below (438 agents, 293 ms,
+                    3.25k rows, 10 sessions) are invented for this preview. They are not
+                    measurements of the live service.
+                  </span>
+                  <button type="button" className="btn btn-glow btn-sm" onClick={() => openSignup("free")}>
+                    Exit Preview / Create Live Workspace
+                  </button>
+                </div>
                 <div className="dash-metrics" aria-label="Dashboard metrics (sample data)">
                   {DASH_METRICS.map((m) => (
                     <div className="dash-metric" key={m.label}>
@@ -1510,12 +1564,12 @@ function Landing() {
                     <h4>Encryption status</h4>
                     <p className="enc-active"><span className="health-dot live" aria-hidden="true" /> Protection active</p>
                     <dl>
-                      <div><dt>In transit</dt><dd>TLS (HTTPS)</dd></div>
+                      <div><dt>In transit</dt><dd>TLS 1.3 (HTTPS)</dd></div>
                       <div><dt>At rest</dt><dd>AES-256-GCM + AAD</dd></div>
-                      <div><dt>Key generation</dt><dd>v2 — peppered HMAC-SHA256</dd></div>
-                      <div><dt>Legacy keys</dt><dd>v1 plain SHA-256 — still verify</dd></div>
+                      <div><dt>Tenant Isolation</dt><dd>Enforced (Per-Tenant Keys)</dd></div>
+                      <div><dt>Audit Logging</dt><dd>Metadata Only (Zero Payload Storage)</dd></div>
                     </dl>
-                    <p className="panel-label">Every record is sealed before it touches Postgres. No plaintext memory is ever written to the audit log.</p>
+                    <p className="panel-label">Every record is sealed before it touches Postgres. Audit logs record access metadata only—never memory payloads.</p>
                   </aside>
                 </div>
               </div>

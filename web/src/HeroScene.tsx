@@ -68,25 +68,28 @@ function makeGlowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(c);
 }
 
-/** The "MemoryBridge" wordmark painted on the bridge deck, sample-style. */
+/** The "MemoryBridge" wordmark painted on the bridge deck, sample-style.
+    Round 10 refactor: bigger, crisper canvas (1280px) and a larger plane,
+    centred on the deck apex and clear of the vault glow so the wordmark is
+    fully legible, never clipped by the vault's light. */
 function makeTextTexture(text: string): THREE.CanvasTexture {
   const c = document.createElement("canvas");
-  c.width = 1024;
-  c.height = 192;
+  c.width = 1280;
+  c.height = 224;
   const ctx = c.getContext("2d");
   if (ctx) {
     ctx.clearRect(0, 0, c.width, c.height);
-    ctx.font = "700 110px Inter, 'Segoe UI', system-ui, sans-serif";
+    ctx.font = "700 128px Inter, 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "rgba(224, 242, 254, 0.98)";
     // dark halo so white text stays legible on the bright glass deck
     ctx.shadowColor = "rgba(6, 9, 19, 0.9)";
-    ctx.shadowBlur = 12;
-    ctx.fillText(text, 512, 98);
+    ctx.shadowBlur = 14;
+    ctx.fillText(text, 640, 114);
   }
   const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -246,12 +249,12 @@ export default function HeroScene() {
     // DoubleSide: the camera sits slightly below the label's height, so a
     // front-only plane would be backface-culled and invisible (round 9 bug).
     const deckLabel = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.3, 0.62),
+      new THREE.PlaneGeometry(3.6, 0.63),
       new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0.98, depthWrite: false, side: THREE.DoubleSide }),
     );
-    deckLabel.position.set(0.45, 1.25, 0);
+    deckLabel.position.set(0.0, 1.28, 0);
     deckLabel.rotation.set(-Math.PI / 2 + 0.3, 0, -0.06);
-    deckLabel.renderOrder = 2;
+    deckLabel.renderOrder = 3;
     bridge.add(deckLabel);
     // plinth grounding the bridge's agent-side end (it floated in round 8)
     const bridgeBase = new THREE.Mesh(

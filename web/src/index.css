@@ -107,44 +107,56 @@ input, select { font-family: inherit; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   border-radius: 999px; font-weight: 600; font-size: 0.95rem;
   padding: 11px 22px; border: 1px solid transparent; transition: transform 0.15s, box-shadow 0.2s, background 0.2s;
+  position: relative; overflow: hidden; /* contains the :active light-pulse ripple */
 }
-.btn:hover { text-decoration: none; transform: translateY(-1px); }
+.btn:hover { text-decoration: none; transform: translateY(-2px); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+/* Crisp radial light-pulse fired on press (round 10 refactor). */
+.btn::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 65%);
+  opacity: 0;
+}
+.btn:active::after { animation: btn-pulse 0.45s ease-out; }
+@keyframes btn-pulse { 0% { opacity: 0.7; transform: scale(0.85); } 100% { opacity: 0; transform: scale(1.25); } }
 .btn-glow {
   background: linear-gradient(135deg, #38bdf8, #6366f1);
   color: #fff;
-  /* Round 10: RAISED bevelled primary CTA (owner's explicit brief — the
-     brief wins over the flat-pill finding). Bright top-edge highlight,
-     bevelled sides, a hard base edge + soft drop shadow underneath so the
-     button reads as physically raised off the glass. Press sinks it. */
+  /* Round 10 refactor: tactile 3D raised glass CTA (owner's brief — the
+     brief wins over the flat-pill finding). Multi-layered top specular
+     highlight, deep bottom bevel, hard base edge, soft drop shadow and a
+     subtle outer cyan/indigo rim glow. Press compresses physically. */
   border: 1px solid rgba(186, 230, 253, 0.55);
   box-shadow:
     0 0 0 1px rgba(125, 211, 252, 0.5),
-    inset 0 2px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -3px 0 rgba(2, 6, 23, 0.28),
-    inset 1px 0 0 rgba(255, 255, 255, 0.18),
-    inset -1px 0 0 rgba(2, 6, 23, 0.18),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.4),
+    inset 1px 0 0 rgba(255, 255, 255, 0.15),
+    inset -1px 0 0 rgba(2, 6, 23, 0.2),
     0 3px 0 rgba(2, 6, 23, 0.55),
-    0 12px 32px rgba(56, 189, 248, 0.45),
-    0 6px 14px rgba(0, 0, 0, 0.45);
+    0 6px 20px rgba(0, 0, 0, 0.6),
+    0 12px 32px rgba(56, 189, 248, 0.45);
 }
 .btn-glow:hover {
+  transform: translateY(-2px);
   box-shadow:
-    0 0 0 1px rgba(125, 211, 252, 0.7),
-    inset 0 2px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -3px 0 rgba(2, 6, 23, 0.28),
-    inset 1px 0 0 rgba(255, 255, 255, 0.18),
-    inset -1px 0 0 rgba(2, 6, 23, 0.18),
+    0 0 0 1px rgba(125, 211, 252, 0.8),
+    0 0 18px rgba(56, 189, 248, 0.55),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.4),
+    inset 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset -1px 0 0 rgba(2, 6, 23, 0.2),
     0 3px 0 rgba(2, 6, 23, 0.55),
-    0 16px 40px rgba(56, 189, 248, 0.6),
-    0 8px 18px rgba(0, 0, 0, 0.5);
+    0 8px 24px rgba(0, 0, 0, 0.6),
+    0 16px 40px rgba(56, 189, 248, 0.6);
 }
 .btn-glow:active {
-  transform: translateY(2px);
+  transform: translateY(2px) scale(0.98);
   box-shadow:
     0 0 0 1px rgba(125, 211, 252, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    inset 0 -2px 0 rgba(2, 6, 23, 0.3),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.5),
+    inset 0 2px 6px rgba(0, 0, 0, 0.35),
     0 1px 0 rgba(2, 6, 23, 0.55),
     0 4px 12px rgba(56, 189, 248, 0.35),
     0 2px 6px rgba(0, 0, 0, 0.4);
@@ -154,18 +166,29 @@ input, select { font-family: inherit; }
   border-color: rgba(148, 163, 184, 0.3);
   color: var(--text);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  /* Same raised family, lighter: top highlight + base edge + soft shadow. */
+  /* Same raised family, lighter: top highlight + bottom bevel + base edge. */
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -2px 0 rgba(2, 6, 23, 0.2),
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
     0 2px 0 rgba(2, 6, 23, 0.4),
-    0 8px 20px rgba(0, 0, 0, 0.35);
+    0 6px 20px rgba(0, 0, 0, 0.5);
 }
-.btn-glass:hover { background: rgba(148, 163, 184, 0.14); }
-.btn-glass:active {
-  transform: translateY(2px);
+.btn-glass:hover {
+  background: rgba(148, 163, 184, 0.14);
+  transform: translateY(-2px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 0 0 1px rgba(125, 211, 252, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.25),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
+    0 2px 0 rgba(2, 6, 23, 0.4),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.btn-glass:active {
+  transform: translateY(2px) scale(0.98);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.15),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.45),
+    inset 0 2px 6px rgba(0, 0, 0, 0.3),
     0 1px 0 rgba(2, 6, 23, 0.4),
     0 3px 8px rgba(0, 0, 0, 0.3);
 }
@@ -272,8 +295,20 @@ input, select { font-family: inherit; }
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   transition: transform 0.2s, border-color 0.2s;
+  transform-style: preserve-3d;
 }
+/* Round 10 refactor: subtle 3D perspective tilt on hover. The .reveal
+   entrance sets transform via `.js .reveal.is-in` (0,3,0), so the hover
+   tilt needs the higher-specificity .reveal.is-in:hover selector, and a
+   snappier transform transition than the 0.6s entrance. */
+.feature-card.reveal { transition: opacity 0.6s ease, transform 0.25s ease, border-color 0.2s, box-shadow 0.25s ease; }
 .feature-card:hover { transform: translateY(-3px); border-color: var(--line-glow); }
+.feature-card.reveal.is-in:hover {
+  transform: perspective(900px) rotateX(2deg) rotateY(-2deg) translateY(-4px);
+  border-color: var(--line-glow);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+.feature-card.reveal.is-in:hover .feature-icon { transform: translateZ(24px); }
 .feature-card::before {
   content: ""; position: absolute; top: 0; left: 16px; right: 16px; height: 2px;
   background: linear-gradient(90deg, transparent, var(--cyan), var(--indigo), transparent);
@@ -322,8 +357,19 @@ input, select { font-family: inherit; }
 }
 .payload-op.is-active { color: var(--text); border-color: var(--line-glow); background: rgba(56, 189, 248, 0.12); }
 .payload-toggle { display: flex; gap: 4px; align-items: center; margin-bottom: 0; }
-.payload-toggle > button { background: transparent; border: 1px solid transparent; color: var(--muted); font-weight: 600; font-size: 0.9rem; padding: 8px 14px; border-radius: 10px; }
-.payload-toggle > button.is-active { color: var(--text); background: rgba(148, 163, 184, 0.12); border-color: var(--line); }
+/* Round 10 refactor: tactile raised glass toggle tabs. */
+.payload-toggle > button {
+  background: rgba(148, 163, 184, 0.06); border: 1px solid rgba(148, 163, 184, 0.14);
+  color: var(--muted); font-weight: 600; font-size: 0.9rem; padding: 8px 14px; border-radius: 10px;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1), inset 0 -2px 3px rgba(0, 0, 0, 0.3), 0 2px 0 rgba(2, 6, 23, 0.4);
+  transition: transform 0.15s, box-shadow 0.2s, background 0.2s, color 0.2s;
+}
+.payload-toggle > button:hover { color: var(--text); transform: translateY(-2px); }
+.payload-toggle > button:active { transform: translateY(1px) scale(0.98); }
+.payload-toggle > button.is-active {
+  color: var(--text); background: rgba(56, 189, 248, 0.14); border-color: rgba(125, 211, 252, 0.45);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), inset 0 -2px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(56, 189, 248, 0.25), 0 2px 0 rgba(2, 6, 23, 0.4);
+}
 .payload-toggle .copy-btn { margin-left: auto; }
 .payload-body {
   margin: 12px 0 0; padding: 18px; border-radius: 12px;
@@ -346,9 +392,15 @@ input, select { font-family: inherit; }
   position: relative; border: 1px solid var(--line); border-radius: var(--radius);
   padding: 28px 24px; background: var(--panel);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  cursor: pointer; transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+  cursor: pointer; transition: border-color 0.2s, transform 0.25s, box-shadow 0.25s;
+  transform-style: preserve-3d;
 }
-.plan:hover { transform: translateY(-3px); }
+/* Round 10 refactor: subtle 3D perspective tilt on hover (see feature-card). */
+.plan:hover {
+  transform: perspective(900px) rotateX(2deg) rotateY(-2deg) translateY(-4px);
+  border-color: var(--line-glow);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
 .plan.is-active { border-color: var(--line-glow); box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35), 0 18px 50px rgba(56, 189, 248, 0.18); }
 .plan-featured { background: linear-gradient(180deg, rgba(56, 189, 248, 0.14), rgba(99, 102, 241, 0.08)); }
 .plan-tag {
@@ -442,8 +494,17 @@ input, select { font-family: inherit; }
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
 }
 .dash-side { display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; border-right: 1px solid var(--line); background: rgba(2, 6, 23, 0.4); }
-.dash-nav { font-size: 0.88rem; color: var(--muted); padding: 9px 12px; border-radius: 10px; }
-.dash-nav.is-active { color: var(--text); background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.3); }
+/* Round 10 refactor: sidebar tabs as tactile raised glass controls. */
+.dash-nav {
+  font-size: 0.88rem; color: var(--muted); padding: 9px 12px; border-radius: 10px;
+  background: rgba(148, 163, 184, 0.06); border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12), inset 0 -2px 3px rgba(0, 0, 0, 0.3), 0 2px 0 rgba(2, 6, 23, 0.4), 0 4px 10px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s, box-shadow 0.2s, background 0.2s, color 0.2s;
+}
+.dash-nav.is-active {
+  color: var(--text); background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.3);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.2), inset 0 -2px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(56, 189, 248, 0.25), 0 2px 0 rgba(2, 6, 23, 0.4);
+}
 .dash-main { padding: 20px; min-width: 0; }
 .dash-diagram { overflow-x: auto; }
 .dash-diagram svg { width: 100%; min-width: 480px; height: auto; display: block; }
@@ -462,13 +523,19 @@ input, select { font-family: inherit; }
   border-radius: 12px; padding: 12px 16px; margin: 0 0 18px;
 }
 .sample-badge-sm { font-size: 0.85rem; padding: 9px 13px; margin-bottom: 14px; }
+/* Dashboard banner row: text + Exit Preview button (round 10 refactor). */
+.sample-badge-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sample-badge-row > span { flex: 1 1 280px; }
+.sample-badge-row .btn { flex-shrink: 0; white-space: nowrap; }
 
 /* ---------------- dashboard metrics + bottom row ---------------- */
 /* Impeccable/Hallmark audit fix: the metrics were four bordered cards nested
    inside the dashboard panel (cards-in-cards tell). The strip is now one
    ruled panel with hairline dividers — same numbers, no nesting. */
 .dash-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2, 6, 23, 0.45); }
-.dash-metric { border: 0; background: transparent; border-radius: 0; padding: 14px 16px; }
+.dash-metric { border: 0; background: transparent; border-radius: 0; padding: 14px 16px; transition: transform 0.25s ease, background 0.2s; transform-style: preserve-3d; }
+/* Round 10 refactor: metric widgets get the same subtle 3D tilt as the cards. */
+.dash-metric:hover { transform: perspective(800px) rotateX(2deg) translateY(-2px); background: rgba(56, 189, 248, 0.06); }
 .dash-metric + .dash-metric { border-left: 1px solid var(--line); }
 .dash-metric span { display: block; font-size: 0.8rem; color: var(--muted); }
 .dash-metric strong { display: block; font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; margin-top: 4px; }
@@ -488,13 +555,14 @@ input, select { font-family: inherit; }
 .dash-side-note { font-size: 0.82rem; color: var(--muted); line-height: 1.5; margin: 12px 4px 0; }
 
 /* dashboard nav is now buttons */
-button.dash-nav { background: none; border: 1px solid transparent; font: inherit; text-align: left; cursor: pointer; width: 100%; }
-button.dash-nav:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); }
+button.dash-nav { font: inherit; text-align: left; cursor: pointer; width: 100%; }
+button.dash-nav:hover { color: var(--text); background: rgba(148, 163, 184, 0.12); transform: translateY(-2px); }
+button.dash-nav:active { transform: translateY(1px) scale(0.98); }
 
 /* node-map flow + hover */
 @keyframes dashmove { to { stroke-dashoffset: -8; } }
 .dash-flow { animation: dashmove 1.2s linear infinite; }
-.dash-diagram .dash-node:hover rect { stroke-width: 2.2; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.7)); }
+.dash-diagram .dash-node:hover polygon { stroke-width: 2.2; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.7)); }
 
 /* ---------------- info pages (terms / privacy / security / status) ---------------- */
 .info-page { padding-top: 110px; }
