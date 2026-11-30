@@ -1,30 +1,42 @@
-/* MemoryBridge — round 6 design system: "warm, rich, threaded".
-   Warm paper, not monochrome. Colour + glass + depth + movement on
-   screen one. Type: Fraunces (display serif, OFL) + IBM Plex Sans
-   (body) + IBM Plex Mono (code, tokens, numerals) — all SIL OFL 1.1
-   via Google Fonts.
+/* MemoryBridge — round 7 design system: "Warm Editorial Vault"
+   (named art direction, Impeccable / Taste method — direction FIRST,
+   parts second). Warm cream paper, serif display type, ONE ember
+   colour gesture — the vault door with its ember seal, the one CTA
+   per screen, one key number — the rest neutral. No purple/blue
+   gradients, no Inter default, no black cards, no generic bento.
+   Type: Fraunces (display serif, OFL) + IBM Plex Sans (body) +
+   IBM Plex Mono (code, tokens, numerals) — all SIL OFL 1.1 via
+   Google Fonts.
    Palette: warm cream paper #FAF4E8, warm ink #241A10, one ember
-   accent #C24E1B spent ONLY on the one primary action per screen
-   and on one key number; honey gold #C99327 is the memory thread,
-   not a second accent. Sage green / brick red appear ONLY as
-   lifecycle states (sealed / denied).
+   accent #C24E1B spent ONLY on the vault seal, the one primary
+   action per screen and the one key number; honey gold #C99327 is
+   the memory thread, not a second accent. Sage green / brick red
+   appear ONLY as lifecycle states (sealed / denied).
    One ownable device — the memory thread: a single warm light line
    (ember → gold) with a travelling bead, running through the hero,
    the demo's store→recall path, the workflow steps, the architecture
    beam and the encryption flow. One device, everywhere, consistently.
-   Raised buttons (real depth): layered shadow + a solid bottom edge,
-   hover lift, pressed state that sinks 2px and collapses the shadow,
-   spring scale on press (MUI elevation / uiverse 3D-button pattern,
-   built by hand in CSS). Corners are 12px — NOT pill buttons.
-   Glass: floating glass nav pill + glass panels on the demo only
-   (Liquid Glass rule: glass only on floating chrome, never
-   glass-over-blob). The demo sits on a warm wash band so the glass
-   has something real to blur.
+   Buttons are FLAT pills (Stripe / Raycast lesson — all ten
+   researched homepages use flat pill buttons; no glossy or raised
+   3D buttons anywhere). The one primary CTA is a large flat ember
+   pill with ONE real soft shadow so it reads pressable; hover
+   darkens, press sinks 1px and shrinks the shadow. Corners are
+   999px — pills, not 12px squares.
+   Glass ONLY on floating chrome (Raycast lesson): the floating glass
+   nav pill + glass demo panels. Nowhere else — the hero visual is
+   the bare vault door on paper, not a glass card.
+   First second: everything visible immediately. NO fade-in hero, NO
+   skeleton, NO blank — the headline, the vault door, the one CTA
+   and the demo's top are on screen one with no animation gating
+   them. (Reveals below the fold only hide when JS runs; with JS off,
+   everything is visible.)
    Motion: TWO spring tokens, used everywhere (Material 3 Expressive
    idea): --spring-x expressive (~500ms, one overshoot max),
    --spring-s standard (~250ms). Colour and opacity never bounce.
-   Hero reads complete with JS/animation off: reveals only hide when
-   JS adds the `js` class to <html>. prefers-reduced-motion off. */
+   Tasteful effects, at most two ideas borrowed from React Bits /
+   Magic UI (MIT, hand-rolled in CSS, no new dependency): the vault
+   dial spin while sealing + the seal glint. The LOOK comes from the
+   named direction, not from a component library. */
 
 :root {
   --paper: #faf4e8;
@@ -151,18 +163,20 @@ html.js .reveal.is-in { opacity: 1; transform: translateY(0); }
 }
 .nav-links a:hover { color: var(--ink); }
 
-/* ---------- raised buttons: real depth, not a flat link ----------
-   Layered shadow + solid bottom edge (the "key" edge). Hover lifts
-   1px; press sinks 2px and collapses the shadow — the button feels
-   pressed. Spring scale on press. MUI elevation / uiverse 3D-button
-   pattern, built by hand in CSS. */
+/* ---------- flat pill buttons: one real shadow, no gloss ----------
+   All ten researched homepages use FLAT pill buttons — no glossy
+   highlight, no solid bottom "key" edge, no 3D depth. The one
+   primary action is a flat ember pill with a single soft shadow so
+   it reads pressable; hover darkens 1 step, press sinks 1px and
+   shrinks the shadow. Secondary pills are flat: ink, or paper with
+   a 1px border and no shadow. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   border: none;
-  border-radius: 12px;
+  border-radius: 999px;
   font-size: 15px;
   font-weight: 600;
   padding: 12px 22px;
@@ -170,52 +184,40 @@ html.js .reveal.is-in { opacity: 1; transform: translateY(0); }
   white-space: nowrap;
   transition: transform 200ms var(--spring-x), background 200ms var(--spring-s), color 200ms var(--spring-s), box-shadow 200ms var(--spring-s), border-color 200ms var(--spring-s);
 }
-.btn:active { transform: translateY(1px) scale(0.97); }
+.btn:active { transform: translateY(1px) scale(0.98); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn-lg { padding: 16px 30px; font-size: 16.5px; }
+.btn-lg { padding: 18px 36px; font-size: 17px; }
 .btn-sm { padding: 10px 18px; font-size: 14px; }
-/* The ONE primary action: ember, raised, pressable. */
+/* The ONE primary action: flat ember pill, one real shadow. */
 .btn-seal {
   background: var(--accent);
   color: #fff8ef;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 3px 0 var(--accent-deep),
-    0 12px 26px rgba(194, 78, 27, 0.32),
-    0 2px 6px rgba(36, 26, 16, 0.18);
+  box-shadow: 0 10px 24px rgba(194, 78, 27, 0.32), 0 2px 6px rgba(36, 26, 16, 0.16);
 }
 .btn-seal:hover {
   background: #a84315;
   transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 4px 0 var(--accent-deep),
-    0 16px 32px rgba(194, 78, 27, 0.36),
-    0 2px 6px rgba(36, 26, 16, 0.18);
+  box-shadow: 0 14px 30px rgba(194, 78, 27, 0.36), 0 2px 6px rgba(36, 26, 16, 0.16);
 }
 .btn-seal:active {
-  transform: translateY(2px) scale(0.985);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 1px 0 var(--accent-deep),
-    0 6px 14px rgba(194, 78, 27, 0.3);
+  transform: translateY(1px) scale(0.98);
+  box-shadow: 0 4px 12px rgba(194, 78, 27, 0.3);
 }
-.btn-bone { background: var(--ink); color: var(--paper); box-shadow: 0 3px 0 rgba(36, 26, 16, 0.45), 0 8px 18px rgba(36, 26, 16, 0.2); }
+.btn-bone { background: var(--ink); color: var(--paper); }
 .btn-bone:hover { background: #3a2c1c; }
-.btn-bone:active { transform: translateY(2px) scale(0.985); box-shadow: 0 1px 0 rgba(36, 26, 16, 0.45), 0 4px 10px rgba(36, 26, 16, 0.18); }
+.btn-bone:active { transform: translateY(1px) scale(0.98); }
 .btn-line {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 2px 0 rgba(36, 26, 16, 0.12), 0 4px 12px rgba(36, 26, 16, 0.06);
 }
 .btn-line:hover { border-color: var(--ink); transform: translateY(-1px); }
-.btn-line:active { transform: translateY(1px) scale(0.98); box-shadow: 0 1px 0 rgba(36, 26, 16, 0.12); }
+.btn-line:active { transform: translateY(1px) scale(0.98); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid var(--border-strong); }
 .btn-ghost:hover { border-color: var(--ink); }
-.btn-dark { background: var(--ink); color: var(--paper); box-shadow: 0 3px 0 rgba(36, 26, 16, 0.4), 0 8px 18px rgba(36, 26, 16, 0.18); }
+.btn-dark { background: var(--ink); color: var(--paper); }
 .btn-dark:hover { background: #3a2c1c; }
-.btn-dark:active { transform: translateY(2px) scale(0.985); box-shadow: 0 1px 0 rgba(36, 26, 16, 0.4); }
+.btn-dark:active { transform: translateY(1px) scale(0.98); }
 
 .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .link-quiet {
@@ -236,7 +238,7 @@ html.js .reveal.is-in { opacity: 1; transform: translateY(0); }
   font-size: 12.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--muted);
   margin: 0 0 18px;
 }
 h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; line-height: 1.04; margin: 0; font-weight: 600; }
@@ -250,12 +252,12 @@ h3 { font-size: 24px; }
 .spec-link {
   font-family: var(--font-mono);
   font-size: 12.5px;
-  color: var(--accent);
+  color: var(--ink);
   text-decoration: none;
-  border-bottom: 1px solid rgba(194, 78, 27, 0.4);
+  border-bottom: 1px solid var(--border-strong);
   white-space: nowrap;
 }
-.spec-link:hover { color: var(--accent-deep); border-bottom-color: var(--accent-deep); }
+.spec-link:hover { color: var(--ink); border-bottom-color: var(--ink); }
 
 /* ---------- the memory thread: one device, everywhere ----------
    A 2px warm light line (ember → gold) with a travelling bead.
@@ -287,61 +289,40 @@ h3 { font-size: 24px; }
   100% { left: 98%; opacity: 0; }
 }
 
-/* ---------- hero ---------- */
+/* ---------- hero ----------
+   Instantly complete: no fade-in, no blur, no animation gating the
+   headline, the vault door or the CTA. ONE colour gesture: a single
+   warm ember glow behind the vault door — the rest is plain paper. */
 .hero {
-  padding: 138px 0 56px;
+  padding: 96px 0 40px;
   background:
-    radial-gradient(900px 480px at 88% -8%, rgba(217, 95, 39, 0.13), transparent 62%),
-    radial-gradient(720px 440px at -8% 32%, rgba(201, 147, 39, 0.13), transparent 60%),
-    radial-gradient(640px 380px at 55% 108%, rgba(62, 122, 78, 0.08), transparent 60%);
+    radial-gradient(760px 520px at 86% 18%, rgba(217, 95, 39, 0.14), transparent 62%);
 }
-.hero-grid { display: grid; grid-template-columns: 1.12fr 0.88fr; gap: 56px; align-items: center; }
+.hero-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 56px; align-items: center; }
 .hero-title {
-  font-size: clamp(46px, 6.2vw, 78px);
+  font-size: clamp(44px, 5.6vw, 70px);
   font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.02;
   max-width: 640px;
-  animation: headline-in 700ms var(--spring-x) both;
-}
-@keyframes headline-in {
-  from { opacity: 0; filter: blur(8px); transform: translateY(14px); }
-  to { opacity: 1; filter: blur(0); transform: translateY(0); }
 }
 .hero-sub { font-size: clamp(18px, 2.1vw, 21px); color: var(--muted); max-width: 560px; margin: 22px 0 30px; line-height: 1.55; }
 .hero-sub code { color: var(--ink); }
 .hero-note { color: var(--muted); font-size: 14.5px; margin: 16px 0 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hero-note .link-quiet { font-size: 14.5px; }
 
-/* Hero visual: a real sealed memory, stacked glass cards. */
-.hero-visual { position: relative; min-height: 340px; }
-.hero-card-back {
-  position: absolute;
-  inset: 16px -6px -12px 22px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  transform: rotate(1.8deg);
-  box-shadow: 0 18px 44px rgba(120, 72, 20, 0.14);
-}
-.hero-card {
-  position: relative;
-  background: rgba(255, 253, 248, 0.82);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  backdrop-filter: blur(14px) saturate(1.3);
-  border: 1px solid rgba(255, 255, 255, 0.8);
-  border-radius: var(--r-lg);
-  box-shadow: 0 30px 70px rgba(120, 72, 20, 0.22), 0 4px 14px rgba(36, 26, 16, 0.1);
-  padding: 26px 28px;
-  transform: rotate(-1.4deg);
-}
-.hero-card-head { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 16px; }
-.hero-card-head .seal-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px rgba(62, 122, 78, 0.18); flex: none; }
-.hero-card-quote { font-family: var(--font-display); font-size: 27px; line-height: 1.25; font-weight: 600; margin: 0 0 18px; }
-.hero-card-meta { display: flex; flex-direction: column; gap: 7px; font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); margin-bottom: 16px; }
-.hero-card-meta b { color: var(--ink); font-weight: 600; }
-.hero-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 14px; font-size: 13.5px; color: var(--muted); }
-.hero-card-foot strong { color: var(--ok); }
+/* Hero visual: the vault door itself, large, bare on paper — the
+   one big colour gesture (ember seal ring + dial). No glass card,
+   no stacked cards, no decoration. Under it, the sealed slip: the
+   real memory, in plain type. */
+.hero-visual { position: relative; display: flex; flex-direction: column; align-items: center; }
+.hero-visual .vault-door { width: min(360px, 100%); height: auto; display: block; }
+.hero-slip { text-align: center; margin-top: 18px; max-width: 420px; }
+.hero-slip-quote { font-family: var(--font-display); font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 10px; }
+.hero-slip-meta { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.7; }
+.hero-slip-meta b { color: var(--ink); font-weight: 600; }
+.hero-slip .packed-legend { justify-content: center; }
+.hero-slip .packed-note { text-align: center; }
 
 /* ---------- proof band: one huge number, then small ones ---------- */
 .proof {
@@ -352,10 +333,10 @@ h3 { font-size: 24px; }
   border: 1px solid var(--border);
   border-radius: var(--r-lg);
   overflow: hidden;
-  margin-top: 44px;
+  margin-top: 32px;
   box-shadow: 0 16px 40px rgba(120, 72, 20, 0.1);
 }
-.proof-hero, .proof-item { background: var(--surface); padding: 26px 24px; }
+.proof-hero, .proof-item { background: var(--surface); padding: 16px 24px; }
 .proof-hero strong, .proof-item strong {
   display: block;
   font-size: 44px;
@@ -399,6 +380,7 @@ h3 { font-size: 24px; }
 /* ---------- demo band: warm wash so the glass has depth ---------- */
 .demo-section {
   background: linear-gradient(180deg, var(--paper) 0%, #f7e9cd 22%, #f3dfba 55%, var(--paper) 100%);
+  padding-top: 56px;
 }
 .demo-section h2 { max-width: 720px; }
 #vault { margin-top: 36px; scroll-margin-top: 110px; }
@@ -582,7 +564,7 @@ h3 { font-size: 24px; }
 .preset-card.is-picked { border-color: var(--card-tint, var(--accent)); background: var(--surface-2); }
 .preset-glyph { display: block; font-size: 18px; color: var(--card-tint, var(--accent)); margin-bottom: 6px; }
 
-/* One heroic button in the demo — raised like the hero CTA. */
+/* One heroic button in the demo — a flat ember pill, same as the hero CTA. */
 .btn-hero-run {
   width: 100%;
   margin-top: 20px;
@@ -590,15 +572,11 @@ h3 { font-size: 24px; }
   font-size: 18px;
   background: var(--accent);
   color: #fff8ef;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 3px 0 var(--accent-deep),
-    0 12px 28px rgba(194, 78, 27, 0.35),
-    0 2px 6px rgba(36, 26, 16, 0.18);
+  box-shadow: 0 10px 24px rgba(194, 78, 27, 0.32), 0 2px 6px rgba(36, 26, 16, 0.16);
   transition: transform 200ms var(--spring-x), background 200ms var(--spring-s), box-shadow 200ms var(--spring-s);
 }
-.btn-hero-run:hover { background: #a84315; transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 4px 0 var(--accent-deep), 0 16px 34px rgba(194,78,27,0.38), 0 2px 6px rgba(36,26,16,0.18); }
-.btn-hero-run:active { transform: translateY(2px) scale(0.985); box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 1px 0 var(--accent-deep), 0 6px 14px rgba(194,78,27,0.3); }
+.btn-hero-run:hover { background: #a84315; transform: translateY(-1px); box-shadow: 0 14px 30px rgba(194, 78, 27, 0.36), 0 2px 6px rgba(36, 26, 16, 0.16); }
+.btn-hero-run:active { transform: translateY(1px) scale(0.98); box-shadow: 0 4px 12px rgba(194, 78, 27, 0.3); }
 .demo-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .demo-actions .btn { flex: 1; min-width: 140px; }
 
@@ -639,7 +617,9 @@ h3 { font-size: 24px; }
 .memory-card-meta code { font-size: 12px; }
 .memory-card-hint { margin-left: auto; flex: none; color: var(--muted-2); font-size: 12px; font-family: var(--font-mono); }
 
-/* Ledger: cards, not a transcript. Skeleton, not "empty". */
+/* Ledger: cards, not a transcript. The empty state is a plain
+   ruled placeholder, NOT a shimmering skeleton — nothing on the
+   page pretends to load. */
 .ledger { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 18px; }
 .ledger-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
 .ledger-head button { background: none; border: none; color: var(--muted); font-family: inherit; font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
@@ -649,13 +629,10 @@ h3 { font-size: 24px; }
   height: 18px;
   border-radius: 6px;
   margin-bottom: 10px;
-  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.6s linear infinite;
+  background: var(--surface-2);
 }
 .ledger-skeleton .sk-short { width: 55%; }
 .ledger-skeleton p { color: var(--muted-2); font-size: 14px; margin: 12px 0 0; }
-@keyframes shimmer { to { background-position: -200% 0; } }
 .ledger-card {
   display: flex;
   gap: 14px;
@@ -851,7 +828,7 @@ h3 { font-size: 24px; }
 .story-now { padding-top: 4px; }
 .story-glyph { display: inline-flex; width: 52px; height: 52px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 6px 16px rgba(120, 72, 20, 0.12); align-items: center; justify-content: center; color: var(--accent); margin-bottom: 16px; }
 .story-glyph svg { width: 26px; height: 26px; }
-.story-no { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.12em; color: var(--accent); margin: 0 0 8px; }
+.story-no { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.12em; color: var(--muted-2); margin: 0 0 8px; }
 .story-now h3 { font-size: 30px; margin-bottom: 10px; }
 .story-now p { color: var(--muted); margin: 0 0 14px; max-width: 420px; }
 .story-steps { list-style: none; margin: 0; padding: 0; }
@@ -865,9 +842,9 @@ h3 { font-size: 24px; }
   display: inline-block;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--accent);
-  border: 1px solid rgba(194, 78, 27, 0.45);
-  background: var(--accent-soft);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
   border-radius: 999px;
   padding: 4px 11px;
   white-space: nowrap;
@@ -915,22 +892,25 @@ h3 { font-size: 24px; }
 .sec-step p { color: var(--muted); font-size: 14px; margin: 0; line-height: 1.55; }
 .sec-step p code { font-size: 12px; }
 
-/* ---------- six-tile bento ---------- */
-.bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 44px; }
-.tile {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg);
-  padding: 24px;
-  box-shadow: 0 6px 18px rgba(120, 72, 20, 0.07);
-  transition: transform 300ms var(--spring-x), border-color 200ms var(--spring-s), box-shadow 300ms var(--spring-x);
+/* ---------- security: an editorial ledger, not a bento ----------
+   Ruled rows, like a ledger page: number + serif heading on the
+   left, the claim and its figure on the right, hairline between
+   rows. No cards, no tiles, no icon grid — the evidence is the
+   layout. */
+.sec-list { margin-top: 44px; border-top: 1px solid var(--border-strong); }
+.sec-row {
+  display: grid;
+  grid-template-columns: 56px 280px 1fr;
+  gap: 24px;
+  align-items: start;
+  padding: 26px 4px;
+  border-bottom: 1px solid var(--border);
 }
-.tile:hover { transform: translateY(-3px); border-color: var(--border-strong); box-shadow: 0 16px 36px rgba(120, 72, 20, 0.14); }
-.tile-wide { grid-column: span 2; }
-.tile h3 { font-size: 21px; margin-bottom: 10px; }
-.tile p { color: var(--muted); font-size: 15px; margin: 0 0 12px; }
-.tile p:last-child { margin-bottom: 0; }
-.tile-figure { font-size: 14px; }
+.sec-row-no { font-family: var(--font-mono); font-size: 13px; color: var(--muted-2); padding-top: 5px; }
+.sec-row h3 { font-size: 22px; margin: 0; }
+.sec-row p { color: var(--muted); font-size: 15px; margin: 0 0 10px; max-width: 640px; }
+.sec-row p:last-child { margin-bottom: 0; }
+.sec-row .tile-figure { font-size: 14px; }
 .fail-mark { color: var(--err); font-weight: 600; }
 .tile-audit { margin-top: 4px; }
 .field-chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
@@ -1136,8 +1116,8 @@ h3 { font-size: 24px; }
   .story { grid-template-columns: 1fr; gap: 8px; }
   .story-sticky { position: static; }
   .story-beam { min-height: 0; }
-  .bento { grid-template-columns: 1fr; }
-  .tile-wide { grid-column: span 1; }
+  .sec-row { grid-template-columns: 1fr; gap: 6px; padding: 22px 4px; }
+  .sec-row-no { padding-top: 0; }
   .code-grid { grid-template-columns: 1fr; }
   .plan-grid { grid-template-columns: 1fr; }
   .integ-grid { grid-template-columns: 1fr 1fr; }
@@ -1157,7 +1137,7 @@ h3 { font-size: 24px; }
   .footer-grid { grid-template-columns: 1fr 1fr; }
   .nav-links { display: none; }
   .section { padding: 72px 0; }
-  .hero { padding-top: 128px; }
+  .hero { padding-top: 112px; }
   .sheet { border-radius: 24px 24px 0 0; padding: 0 20px 28px; }
   .undo-toast { margin: 18px 22px 0; }
   .activity-note { display: none; }
@@ -1173,7 +1153,7 @@ h3 { font-size: 24px; }
   .memory-card-hint { display: none; }
   .integ-grid { grid-template-columns: 1fr; }
   .sec-flow { grid-template-columns: 1fr; }
-  .hero-card-quote { font-size: 23px; }
+  .hero-slip-quote { font-size: 23px; }
   .activity-label span:last-child { display: none; }
 }
 

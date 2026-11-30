@@ -181,7 +181,7 @@ function VaultDoor({ phase }: { phase: "idle" | "sealing" | "sealed" | "denied" 
         <circle cx="110" cy="110" r="7" fill="#c24e1b" />
       </g>
       <rect className="vault-glint" x="30" y="18" width="160" height="26" rx="13" fill="#ffe3b3" opacity="0" />
-      <text x="110" y="205" textAnchor="middle" fill="#6b5b47" fontSize="10" fontFamily="IBM Plex Mono, monospace" letterSpacing="3">
+      <text x="110" y="202" textAnchor="middle" fill="#6b5b47" fontSize="9.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2">
         {phase === "sealed" ? "SEALED · AES-256-GCM" : phase === "denied" ? "ACCESS DENIED · 404" : phase === "sealing" ? "SEALING…" : "VAULT · IDLE"}
       </text>
     </svg>
@@ -810,7 +810,7 @@ function DemoVault({ onWhatIsSimulated, onDemoEvent }: { onWhatIsSimulated: () =
           {running ? "Running the example…" : "▶ Run the example"}
         </button>
         <div className="demo-actions">
-          <button type="button" className="btn btn-seal" disabled={running || busy || summary.trim().length === 0} onClick={() => storeNow(summary, stage)}>
+          <button type="button" className="btn btn-bone" disabled={running || busy || summary.trim().length === 0} onClick={() => storeNow(summary, stage)}>
             Store memory
           </button>
           <button type="button" className="btn btn-bone" disabled={!canRecall} onClick={() => recallNow(null)}>
@@ -1520,35 +1520,22 @@ function Landing() {
                 </div>
                 <p className="hero-note">
                   <span className="tick">✓</span> Free tier · no card · 2-minute setup
+                  <a className="link-quiet" href="#vault">Try the live demo ↓</a>
                   <a className="link-quiet" href="#code">See the code →</a>
                 </p>
                 <div className="hero-thread" aria-hidden="true">
                   <span className="thread-bead" />
                 </div>
               </div>
-              <div className="hero-visual" aria-label="A sealed memory">
-                <div className="hero-card-back" aria-hidden="true" />
-                <div className="hero-card">
-                  <p className="hero-card-head">
-                    <span className="seal-dot" aria-hidden="true" /> Sealed · AES-256-GCM
+              <div className="hero-visual" aria-label="The vault door, sealed">
+                <VaultDoor phase="sealed" />
+                <div className="hero-slip">
+                  <p className="hero-slip-quote">“Prefers Farsi docs.”</p>
+                  <p className="hero-slip-meta">
+                    session_token <b>ses_9f2c…e71a</b> · stage <b>onboarding</b>
+                    <br />tenant <b>acme</b> · ≈ <b>5 tokens</b> in the prompt · <b>201 · stored</b>
                   </p>
-                  <p className="hero-card-quote">“Prefers Farsi docs.”</p>
-                  <div className="hero-card-meta">
-                    <span>
-                      session_token <b>ses_9f2c…e71a</b>
-                    </span>
-                    <span>
-                      stage <b>onboarding</b> · tenant <b>acme</b>
-                    </span>
-                    <span>
-                      prompt cost <b>≈ 5 tokens</b> on recall
-                    </span>
-                  </div>
                   <PackedBar plainBytes={19} />
-                  <div className="hero-card-foot">
-                    <span>Stored, sealed, recallable.</span>
-                    <strong>201 · stored</strong>
-                  </div>
                 </div>
               </div>
             </div>
@@ -1634,7 +1621,7 @@ function Landing() {
           </div>
         </section>
 
-        {/* ---------------- security: six-tile bento ---------------- */}
+        {/* ---------------- security: encryption flow + editorial ledger ---------------- */}
         <section className="section" id="security">
           <div className="wrap">
             <h2 className="reveal">Don&apos;t take our word for it. Read the trail.</h2>
@@ -1642,42 +1629,60 @@ function Landing() {
               Every claim below is a figure you can check — in the demo, in the code, in the audit log.
             </p>
             <SecurityFlow />
-            <div className="bento">
-              <div className="tile tile-wide">
+            <div className="sec-list">
+              <div className="sec-row">
+                <span className="sec-row-no">01</span>
                 <h3>AES-256-GCM seals it</h3>
-                <p>Key versioned per tenant, active version v2. Nonce — 12 fresh random bytes, every record. AAD — <code>mb:v1:tenant:user</code>, binding the ciphertext to its owner.</p>
-                <PackedBar plainBytes={19} />
+                <div>
+                  <p>Key versioned per tenant, active version v2. Nonce — 12 fresh random bytes, every record. AAD — <code>mb:v1:tenant:user</code>, binding the ciphertext to its owner.</p>
+                  <PackedBar plainBytes={19} />
+                </div>
               </div>
-              <div className="tile">
+              <div className="sec-row">
+                <span className="sec-row-no">02</span>
                 <h3>Wrong tenant gets nothing</h3>
-                <p>Same packed bytes, different AAD → the GCM tag check fails. On the API the lookup itself answers 404.</p>
-                <p className="tile-figure"><code>mb:v1:other:user</code> → <span className="fail-mark">decrypt fails, nothing returned</span></p>
+                <div>
+                  <p>Same packed bytes, different AAD → the GCM tag check fails. On the API the lookup itself answers 404.</p>
+                  <p className="tile-figure"><code>mb:v1:other:user</code> → <span className="fail-mark">decrypt fails, nothing returned</span></p>
+                </div>
               </div>
-              <div className="tile">
+              <div className="sec-row">
+                <span className="sec-row-no">03</span>
                 <h3>Audit trail, append-only</h3>
-                <p>Every store, recall, update and delete writes an event in its own transaction.</p>
-                <div className="audit-lines tile-audit">
-                  <div className="audit-line"><b>memory.store</b> · <span className="ok">success</span> · tenant=acme</div>
-                  <div className="audit-line"><b>memory.recall</b> · <span className="ok">success</span> · tenant=acme</div>
-                  <div className="audit-line"><b>memory.recall</b> · <span className="no">404 — tenant=other</span></div>
-                  <div className="audit-line"><b>memory.delete</b> · <span className="ok">success</span> · tenant=acme</div>
+                <div>
+                  <p>Every store, recall, update and delete writes an event in its own transaction.</p>
+                  <div className="audit-lines tile-audit">
+                    <div className="audit-line"><b>memory.store</b> · <span className="ok">success</span> · tenant=acme</div>
+                    <div className="audit-line"><b>memory.recall</b> · <span className="ok">success</span> · tenant=acme</div>
+                    <div className="audit-line"><b>memory.recall</b> · <span className="no">404 — tenant=other</span></div>
+                    <div className="audit-line"><b>memory.delete</b> · <span className="ok">success</span> · tenant=acme</div>
+                  </div>
                 </div>
               </div>
-              <div className="tile">
+              <div className="sec-row">
+                <span className="sec-row-no">04</span>
                 <h3>One audit row holds</h3>
-                <div className="field-chips">
-                  <span>tenant_id</span><span>actor_type</span><span>actor_id</span><span>action</span><span>outcome</span><span>resource_type</span><span>resource_id</span><span>request_id</span><span>created_at</span>
+                <div>
+                  <div className="field-chips">
+                    <span>tenant_id</span><span>actor_type</span><span>actor_id</span><span>action</span><span>outcome</span><span>resource_type</span><span>resource_id</span><span>request_id</span><span>created_at</span>
+                  </div>
+                  <p>Never in a row: <s>a summary</s> · <s>a token</s> · <s>a key</s>.</p>
                 </div>
-                <p>Never in a row: <s>a summary</s> · <s>a token</s> · <s>a key</s>.</p>
               </div>
-              <div className="tile">
+              <div className="sec-row">
+                <span className="sec-row-no">05</span>
                 <h3>Rate limits and size limits</h3>
-                <p>120 requests per 60 seconds per tenant, with 429 + <code>Retry-After</code>. Over your plan&apos;s monthly quota the answer is 402, not a surprise bill. Bodies capped at 256 KiB by default.</p>
+                <div>
+                  <p>120 requests per 60 seconds per tenant, with 429 + <code>Retry-After</code>. Over your plan&apos;s monthly quota the answer is 402, not a surprise bill. Bodies capped at 256 KiB by default.</p>
+                </div>
               </div>
-              <div className="tile">
+              <div className="sec-row">
+                <span className="sec-row-no">06</span>
                 <h3>Peppered HMAC for every credential</h3>
-                <p>User and session tokens, and every newly issued service key, are stored as peppered HMAC-SHA256 hashes (v2). Legacy v1 service keys — plain SHA-256 — still verify, so existing keys keep working.</p>
-                <p className="tile-figure"><code>HMAC-SHA256(pepper, key)</code> → 64 hex chars, stored</p>
+                <div>
+                  <p>User and session tokens, and every newly issued service key, are stored as peppered HMAC-SHA256 hashes (v2). Legacy v1 service keys — plain SHA-256 — still verify, so existing keys keep working.</p>
+                  <p className="tile-figure"><code>HMAC-SHA256(pepper, key)</code> → 64 hex chars, stored</p>
+                </div>
               </div>
             </div>
             <p className="honest-note">
@@ -1880,11 +1885,14 @@ function Landing() {
           </div>
           <p className="footer-credits">
             Type: Fraunces (display serif) and IBM Plex Sans + IBM Plex Mono, SIL Open Font
-            License 1.1. Motion: two spring tokens (Material 3 Expressive idea, MIT sources:
-            Motion, Lenis). Raised buttons: MUI elevation / uiverse 3D-button pattern (MIT),
-            built by hand in CSS. The memory thread runs through the page — hero, demo,
-            workflow, architecture, security. Vault drawn in SVG; the 3D-vault idea is
-            three.js / React Three Fiber (MIT).
+            License 1.1. Art direction: “Warm Editorial Vault” — warm cream paper, serif
+            display, one ember gesture (the vault seal, the one CTA, one key number).
+            Buttons are flat pills (Stripe / Raycast pattern, built by hand in CSS — no
+            gloss, no raised edge). Motion: two spring tokens (Material 3 Expressive idea,
+            MIT sources: Motion, Lenis) + the vault dial spin and seal glint (React Bits /
+            Magic UI ideas, MIT, hand-rolled). The memory thread runs through the page —
+            hero, demo, workflow, architecture, security. Vault drawn in SVG; the 3D-vault
+            idea is three.js / React Three Fiber (MIT).
           </p>
         </div>
       </footer>
