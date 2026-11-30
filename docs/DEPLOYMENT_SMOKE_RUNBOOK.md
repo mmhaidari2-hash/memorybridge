@@ -37,16 +37,16 @@ Never record secrets in evidence logs.
   `/app` pages and no `dashboard.html`. Success/cancel routes are
   `/billing/success` and `/billing/cancel` (they serve the SPA index).
 - The webhook handles `checkout.session.completed`,
-  `customer.subscription.updated`, `customer.subscription.deleted`,
-  `invoice.payment_succeeded`, `invoice.payment_failed`.
+  `customer.subscription.created`, `customer.subscription.updated`,
+  `customer.subscription.deleted`, `invoice.payment_succeeded`,
+  `invoice.payment_failed`.
   `customer.subscription.created` is **handled** by main — routed to the subscription handler, it activates entitlement when the subscription is `active`.
 
-> ⚠️ **Open decision — checkout.session.completed grants entitlement in
-> current main.** `handle_checkout_session_completed` sets the subscription
-> to `active` directly (and defaults to `starter` if Stripe metadata has no
-> `plan_code`). The original runbook required checkout alone never to grant
-> entitlement. Until the owner decides (tighten the code, or accept the
-> behaviour), do not treat the webhook lifecycle as "proven strict".
+> ✅ **Resolved 2026-11-30 (PR #19): checkout.session.completed alone no
+> longer grants entitlement.** `handle_checkout_session_completed` only
+> records a `billing.checkout_completed` audit event. Entitlement now comes
+> only from `customer.subscription.created` / `.updated` with status `active`
+> (or `invoice.payment_succeeded`).
 
 ## 1. Runtime and migration gate
 
