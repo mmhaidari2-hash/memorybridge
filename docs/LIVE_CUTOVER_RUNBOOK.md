@@ -22,8 +22,8 @@ cancellation downgrade.
 - [ ] Stripe Test Mode Growth checkout passes.
 - [ ] Genuine signed staging webhook passes.
 - [ ] `checkout.session.completed` alone does not grant entitlement —
-      **currently UNPROVEN in main** (see the ⚠️ note in the smoke runbook:
-      the code grants entitlement on checkout alone; owner decision pending).
+      resolved in main by PR #19 (checkout only records a
+      `billing.checkout_completed` audit event).
 - [ ] Subscription created/updated grants only trusted Starter/Growth
       entitlement.
 - [ ] `invoice.payment_failed` cannot create paid access.
