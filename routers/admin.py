@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import record_audit
 from app.billing import assign_plan, ensure_subscription, get_billing_snapshot
-from app.config import api_key_prefix, hash_service_api_key
+from app.config import CURRENT_API_KEY_HASH_VERSION, api_key_prefix, hash_service_api_key
 from app.database import get_db
 from app.models import ServiceApiKey, Tenant, utc_now
 from app.schemas import (
@@ -82,6 +82,7 @@ def create_tenant_api_key(
         name=payload.name,
         key_prefix=api_key_prefix(plaintext),
         key_hash=hash_service_api_key(plaintext),
+        key_hash_version=CURRENT_API_KEY_HASH_VERSION,
         status="active",
     )
     db.add(key)
@@ -141,10 +142,72 @@ def revoke_api_key(
         tenant_id=key.tenant_id,
         name=key.name,
         key_prefix=key.key_prefix,
+        key_hash_version=key.key_hash_version or 1,
         status=key.status,
         created_at=key.created_at.isoformat() + "Z",
         revoked_at=key.revoked_at.isoformat() + "Z" if key.revoked_at else None,
         last_used_at=key.last_used_at.isoformat() + "Z" if key.last_used_at else None,
+    )
+
+
+@router.post("/keys/{key_id}/rotate", response_model=ApiKeyCreatedResponse)
+def rotate_api_key(
+    key_id: str,
+    db: Session = Depends(get_db),
+    _admin: str = Depends(verify_admin_api_key),
+):
+    """Re-issue a key as v2 (peppered) and revoke the old one at once.
+
+    This is the rotation path for v1 keys: the old plaintext stops working
+    immediately, so rotate only when the caller can switch to the new
+    plaintext in the same change — there is no overlap window.
+    """
+    key = db.query(ServiceApiKey).filter(ServiceApiKey.id == key_id).first()
+    if not key:
+        raise HTTPException(status_code=404, detail="API key not found")
+    if key.status == "revoked":
+        raise HTTPException(status_code=409, detail="API key is already revoked")
+
+    tenant = db.query(Tenant).filter(Tenant.id == key.tenant_id).first()
+    if not tenant:
+        raise HTTPException(status_code=404, detail="Tenant not found")
+    if tenant.status != "active":
+        raise HTTPException(status_code=403, detail="Tenant is not active")
+
+    key.status = "revoked"
+    key.revoked_at = utc_now()
+
+    plaintext = f"mbs_{secrets.token_urlsafe(32)}"
+    new_key = ServiceApiKey(
+        tenant_id=tenant.id,
+        name=key.name,
+        key_prefix=api_key_prefix(plaintext),
+        key_hash=hash_service_api_key(plaintext),
+        key_hash_version=CURRENT_API_KEY_HASH_VERSION,
+        status="active",
+    )
+    db.add(new_key)
+    db.commit()
+    db.refresh(new_key)
+
+    record_audit(
+        db,
+        tenant_id=tenant.id,
+        actor_type="admin",
+        actor_id="admin",
+        action="admin.api_key_rotate",
+        outcome="success",
+        resource_type="service_api_key",
+        resource_id=new_key.id,
+    )
+
+    return ApiKeyCreatedResponse(
+        id=new_key.id,
+        tenant_id=new_key.tenant_id,
+        name=new_key.name,
+        key_prefix=new_key.key_prefix,
+        api_key=plaintext,
+        status=new_key.status,
     )
 
 

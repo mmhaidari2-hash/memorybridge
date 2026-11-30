@@ -210,6 +210,16 @@ def _repair_table_columns(conn) -> None:
                 "last_stripe_event_ts INTEGER NOT NULL DEFAULT 0",
             )
 
+    if "service_api_keys" in tables:
+        cols = _cols(insp, "service_api_keys")
+        if "key_hash_version" not in cols:
+            # Existing rows are v1 hashes (plain SHA-256), so backfill 1.
+            _add_col(
+                conn,
+                "service_api_keys",
+                "key_hash_version INTEGER NOT NULL DEFAULT 1",
+            )
+
 
 def repair() -> None:
     url = get_database_url()

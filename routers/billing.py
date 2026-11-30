@@ -14,7 +14,7 @@ from app.billing import (
     get_billing_snapshot,
     get_plan_by_code,
 )
-from app.config import api_key_prefix, get_settings, hash_service_api_key
+from app.config import CURRENT_API_KEY_HASH_VERSION, api_key_prefix, get_settings, hash_service_api_key
 from app.database import get_db
 from app.models import Plan, ServiceApiKey, Tenant
 from app.rate_limit import rate_limiter
@@ -161,6 +161,7 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
             name="default",
             key_prefix=api_key_prefix(plaintext_key),
             key_hash=hash_service_api_key(plaintext_key),
+            key_hash_version=CURRENT_API_KEY_HASH_VERSION,
             status="active",
         )
         db.add(key)

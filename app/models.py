@@ -62,6 +62,9 @@ class ServiceApiKey(Base):
     name = Column(String(200), nullable=False)
     key_prefix = Column(String(16), nullable=False, index=True)
     key_hash = Column(String(64), unique=True, nullable=False, index=True)
+    # Hash formula version: 1 = legacy plain SHA-256, 2 = HMAC-peppered.
+    # Existing rows are v1; new keys are issued as v2 (migration 0009).
+    key_hash_version = Column(Integer, nullable=False, default=1)
     status = Column(String(32), nullable=False, default="active")
     created_at = Column(DateTime, default=utc_now, nullable=False)
     revoked_at = Column(DateTime, nullable=True)
