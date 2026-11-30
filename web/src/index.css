@@ -31,7 +31,13 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; scroll-padding-top: 96px; }
+/* Round 10 fix: anchored sections must land fully below the sticky nav
+   (nav ≈ 54–60px tall + 12px top margin). scroll-padding covers browser
+   anchor jumps; scroll-margin covers scrollIntoView calls (e.g. the
+   dashboard panel, whose "Sample data" banner sat half-hidden under the
+   nav in the round 9 screenshot). */
+section[id], #dashboard, .dash-panel { scroll-margin-top: 96px; }
 body {
   margin: 0;
   background: var(--bg);
@@ -107,17 +113,62 @@ input, select { font-family: inherit; }
 .btn-glow {
   background: linear-gradient(135deg, #38bdf8, #6366f1);
   color: #fff;
-  box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.5), 0 8px 32px rgba(56, 189, 248, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  /* Round 10: RAISED bevelled primary CTA (owner's explicit brief — the
+     brief wins over the flat-pill finding). Bright top-edge highlight,
+     bevelled sides, a hard base edge + soft drop shadow underneath so the
+     button reads as physically raised off the glass. Press sinks it. */
+  border: 1px solid rgba(186, 230, 253, 0.55);
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.5),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 0 rgba(2, 6, 23, 0.28),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset -1px 0 0 rgba(2, 6, 23, 0.18),
+    0 3px 0 rgba(2, 6, 23, 0.55),
+    0 12px 32px rgba(56, 189, 248, 0.45),
+    0 6px 14px rgba(0, 0, 0, 0.45);
 }
-.btn-glow:hover { box-shadow: 0 0 0 1px rgba(125, 211, 252, 0.7), 0 10px 40px rgba(56, 189, 248, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.btn-glow:hover {
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.7),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 0 rgba(2, 6, 23, 0.28),
+    inset 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset -1px 0 0 rgba(2, 6, 23, 0.18),
+    0 3px 0 rgba(2, 6, 23, 0.55),
+    0 16px 40px rgba(56, 189, 248, 0.6),
+    0 8px 18px rgba(0, 0, 0, 0.5);
+}
+.btn-glow:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 0 0 1px rgba(125, 211, 252, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -2px 0 rgba(2, 6, 23, 0.3),
+    0 1px 0 rgba(2, 6, 23, 0.55),
+    0 4px 12px rgba(56, 189, 248, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+}
 .btn-glass {
   background: rgba(148, 163, 184, 0.08);
   border-color: rgba(148, 163, 184, 0.3);
   color: var(--text);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  /* Same raised family, lighter: top highlight + base edge + soft shadow. */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -2px 0 rgba(2, 6, 23, 0.2),
+    0 2px 0 rgba(2, 6, 23, 0.4),
+    0 8px 20px rgba(0, 0, 0, 0.35);
 }
 .btn-glass:hover { background: rgba(148, 163, 184, 0.14); }
+.btn-glass:active {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 1px 0 rgba(2, 6, 23, 0.4),
+    0 3px 8px rgba(0, 0, 0, 0.3);
+}
 .btn-lg { padding: 14px 28px; font-size: 1.02rem; }
 .btn-sm { padding: 9px 18px; font-size: 0.9rem; }
 .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }

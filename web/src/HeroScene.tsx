@@ -8,9 +8,14 @@ import * as THREE from "three";
  * right — our scene was too small and sparse. This version closes the
  * gap: a BIG layered MemoryBank vault (largest object in the frame),
  * a THICK curved glass bridge slab with a "MemoryBridge" deck label,
- * FIVE glowing agent nodes, three visible packet-flow paths, a
+ * FIVE glowing agent nodes, four visible packet-flow paths, a
  * starfield, sprite glows and a ground-glow floor so the canvas
  * actually fills its frame instead of floating in empty dark space.
+ *
+ * Round 10: denser light-trail field — more packets per path, a fourth
+ * upper arc path, more floating data chips, stronger flow-line/glow
+ * opacity — the owner still found round 9 "cleaner" than his sample.
+ * Counts stay small (58 packets total); perf guards unchanged.
  *
  * Perf guards (mandatory):
  * - devicePixelRatio capped at 2
@@ -309,16 +314,16 @@ export default function HeroScene() {
     vault.position.set(3.7, 0.6, 0);
     world.add(vault);
 
-    // --- encrypted packets: luminous dots + glow, on three flow paths ---
+    // --- encrypted packets: luminous dots + glow, on four flow paths ---
     const packetGeo = new THREE.SphereGeometry(0.075, 10, 10);
     const packetMatCyan = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
     const packetMatIndigo = new THREE.MeshBasicMaterial({ color: 0xa5b4fc });
     const glowMatCyan = new THREE.SpriteMaterial({
-      map: glowTex, color: 0x38bdf8, transparent: true, opacity: 0.85,
+      map: glowTex, color: 0x38bdf8, transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const glowMatIndigo = new THREE.SpriteMaterial({
-      map: glowTex, color: 0x818cf8, transparent: true, opacity: 0.85,
+      map: glowTex, color: 0x818cf8, transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false,
     });
     const paths: Array<{ curve: THREE.CatmullRomCurve3; count: number; mat: THREE.MeshBasicMaterial; glow: THREE.SpriteMaterial; speed: number }> = [
@@ -331,7 +336,7 @@ export default function HeroScene() {
           new THREE.Vector3(1.5, 0.85, -0.1),
           new THREE.Vector3(2.25, 0.6, 0.15),
         ]),
-        count: 16, mat: packetMatCyan, glow: glowMatCyan, speed: 0.09,
+        count: 26, mat: packetMatCyan, glow: glowMatCyan, speed: 0.09,
       },
       {
         curve: new THREE.CatmullRomCurve3([
@@ -341,7 +346,7 @@ export default function HeroScene() {
           new THREE.Vector3(1.4, -0.2, 0.1),
           new THREE.Vector3(2.2, 0.0, 0.2),
         ]),
-        count: 8, mat: packetMatIndigo, glow: glowMatIndigo, speed: 0.07,
+        count: 14, mat: packetMatIndigo, glow: glowMatIndigo, speed: 0.07,
       },
       {
         curve: new THREE.CatmullRomCurve3([
@@ -349,20 +354,32 @@ export default function HeroScene() {
           new THREE.Vector3(-4.0, 0.45, 0.4),
           new THREE.Vector3(-3.2, 0.5, 0.3),
         ]),
-        count: 5, mat: packetMatIndigo, glow: glowMatIndigo, speed: 0.08,
+        count: 8, mat: packetMatIndigo, glow: glowMatIndigo, speed: 0.08,
+      },
+      {
+        // Round 10: second upper arc — a parallel trail from the top node
+        // to the vault face, for depth and a denser trail field.
+        curve: new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-3.4, 2.15, 0.5),
+          new THREE.Vector3(-1.6, 2.25, 0.3),
+          new THREE.Vector3(0.4, 1.95, 0.1),
+          new THREE.Vector3(1.6, 1.45, 0.1),
+          new THREE.Vector3(2.3, 1.05, 0.15),
+        ]),
+        count: 10, mat: packetMatCyan, glow: glowMatCyan, speed: 0.08,
       },
     ];
     const packets: Array<{ mesh: THREE.Mesh; sprite: THREE.Sprite; path: (typeof paths)[number]; offset: number }> = [];
     paths.forEach((path) => {
       const flowLine = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(path.curve.getPoints(60)),
-        new THREE.LineBasicMaterial({ color: path.mat === packetMatCyan ? 0x38bdf8 : 0x6366f1, transparent: true, opacity: 0.35 }),
+        new THREE.LineBasicMaterial({ color: path.mat === packetMatCyan ? 0x38bdf8 : 0x6366f1, transparent: true, opacity: 0.5 }),
       );
       world.add(flowLine);
       for (let i = 0; i < path.count; i += 1) {
         const mesh = new THREE.Mesh(packetGeo, path.mat);
         const sprite = new THREE.Sprite(path.glow);
-        sprite.scale.set(0.55, 0.55, 1);
+        sprite.scale.set(0.62, 0.62, 1);
         world.add(mesh, sprite);
         packets.push({ mesh, sprite, path, offset: i / path.count });
       }
@@ -373,8 +390,8 @@ export default function HeroScene() {
     const chipMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 });
     const chips: Array<{ m: THREE.Mesh; base: THREE.Vector3; phase: number }> = [];
     const mainCurve = paths[0].curve;
-    for (let i = 0; i < 10; i += 1) {
-      const u = (i + 0.5) / 10;
+    for (let i = 0; i < 16; i += 1) {
+      const u = (i + 0.5) / 16;
       const p = mainCurve.getPointAt(u);
       const chip = new THREE.Mesh(chipGeo, chipMat);
       const base = new THREE.Vector3(
@@ -389,7 +406,7 @@ export default function HeroScene() {
     }
 
     // --- starfield: dense faint points so the frame never reads empty ---
-    const starCount = 450;
+    const starCount = 600;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i += 1) {
       starPos[i * 3] = -9 + Math.random() * 18;

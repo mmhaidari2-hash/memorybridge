@@ -1429,7 +1429,7 @@ function Landing() {
               </article>
             </div>
 
-            <h3 className="subhead reveal">Agent Management Dashboard</h3>
+            <h3 className="subhead reveal" id="dashboard">Agent Management Dashboard</h3>
             <p className="section-lead reveal">
               Product preview — sample data. Agent nodes connect through the API to isolated
               memory banks; the inspector shows what a recalled session carries.
