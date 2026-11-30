@@ -17,7 +17,7 @@
   --line-glow: rgba(56, 189, 248, 0.45);
   --text: #f1f5f9;
   --muted: #94a3b8;
-  --muted-2: #64748b;
+  --muted-2: #7d8ca3; /* Impeccable audit fix: #64748b was 4.18:1 on #060913, below WCAG AA 4.5:1 for small text; #7d8ca3 is 5.82:1 */
   --cyan: #38bdf8;
   --cyan-soft: #7dd3fc;
   --indigo: #6366f1;
@@ -43,6 +43,9 @@ body {
   overflow-x: hidden;
 }
 a { color: var(--cyan-soft); text-decoration: none; }
+/* Impeccable audit fix: no keyboard focus indicator existed — every
+   interactive element now shows a visible focus ring. */
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 a:hover { text-decoration: underline; }
 code, .mono { font-family: var(--mono); font-size: 0.86em; }
 h1, h2, h3, h4 { line-height: 1.15; letter-spacing: -0.02em; margin: 0; }
@@ -88,6 +91,9 @@ input, select { font-family: inherit; }
 .nav-links a { color: var(--muted); font-weight: 500; font-size: 0.95rem; padding: 8px 13px; border-radius: 10px; }
 .nav-links a:hover { color: var(--text); text-decoration: none; background: rgba(148, 163, 184, 0.08); }
 .nav-actions { display: flex; align-items: center; gap: 10px; }
+/* Audit fix: "Sign in" wrapped to two lines at 320px. Scoped to the nav
+   only — a global nowrap broke the deploy-panel CTA (322px wide at 320px). */
+.nav-actions .btn { white-space: nowrap; }
 .nav-menu-btn { display: none; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 8px 12px; font-size: 1.05rem; }
 
 /* ---------------- buttons ---------------- */
@@ -407,11 +413,12 @@ input, select { font-family: inherit; }
 .sample-badge-sm { font-size: 0.85rem; padding: 9px 13px; margin-bottom: 14px; }
 
 /* ---------------- dashboard metrics + bottom row ---------------- */
-.dash-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
-.dash-metric {
-  border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
-  background: rgba(2, 6, 23, 0.45);
-}
+/* Impeccable/Hallmark audit fix: the metrics were four bordered cards nested
+   inside the dashboard panel (cards-in-cards tell). The strip is now one
+   ruled panel with hairline dividers — same numbers, no nesting. */
+.dash-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2, 6, 23, 0.45); }
+.dash-metric { border: 0; background: transparent; border-radius: 0; padding: 14px 16px; }
+.dash-metric + .dash-metric { border-left: 1px solid var(--line); }
 .dash-metric span { display: block; font-size: 0.8rem; color: var(--muted); }
 .dash-metric strong { display: block; font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; margin-top: 4px; }
 .dash-metric strong em { font-style: normal; font-size: 0.95rem; color: var(--muted); font-weight: 600; }
@@ -614,6 +621,17 @@ button.dash-nav:hover { color: var(--text); background: rgba(148, 163, 184, 0.08
 
 /* ---------------- responsive ---------------- */
 @media (max-width: 960px) {
+  /* Impeccable/Hallmark audit fix: below 960px the full nav row
+     (brand + 6 links + Sign in + Get Started) is ~850px wide and overflows
+     the viewport by 62px at 768px. Collapse the links into the burger menu
+     here instead of at 640px; the menu button + dropdown already exist. */
+  .nav-links {
+    display: none; position: absolute; top: calc(100% + 8px); left: 0; right: 0;
+    flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line);
+    border-radius: 14px; padding: 8px;
+  }
+  .nav-links.is-open { display: flex; }
+  .nav-menu-btn { display: block; }
   .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .hero-visual { min-height: 380px; }
   .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -633,24 +651,30 @@ button.dash-nav:hover { color: var(--text); background: rgba(148, 163, 184, 0.08
 @media (max-width: 640px) {
   .section { padding: 64px 0; }
   .nav { margin: 8px 8px 0; padding: 8px 12px; }
-  .nav-links {
-    display: none; position: absolute; top: calc(100% + 8px); left: 0; right: 0;
-    flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line);
-    border-radius: 14px; padding: 8px;
-  }
-  .nav-links.is-open { display: flex; }
-  .nav-menu-btn { display: block; }
+  /* nav-links / burger rules live in the 960px block now; only the
+     Get Started button hides here (Sign in stays visible on mobile). */
   .nav .btn-glow.btn-sm { display: none; }
   .feature-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-visual { min-height: 320px; }
   .dash-panel { grid-template-columns: minmax(0, 1fr); }
   .dash-side { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
   .dash-metrics { grid-template-columns: repeat(2, 1fr); }
+  .dash-metric:nth-child(odd) { border-left: 0; }
+  .dash-metric:nth-child(n+3) { border-top: 1px solid var(--line); }
   .dash-bottom { grid-template-columns: minmax(0, 1fr); }
   .glass-panel { padding: 20px; }
   .audit-table-wrap { overflow-x: auto; }
   .audit-table { min-width: 560px; }
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 380px) {
+  /* Impeccable/Hallmark audit fix: at 320px brand + Sign in + burger exceed
+     the nav's inner width by ~24px (5px document overflow). Tighten the
+     nav chrome on very small phones instead of hiding Sign in. */
+  .nav { padding: 8px 10px; gap: 8px; }
+  .brand { font-size: 0.95rem; }
+  .nav-actions { gap: 6px; }
+  .nav .btn-sm { padding: 8px 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
