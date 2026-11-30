@@ -91,8 +91,7 @@ invoice.payment_succeeded
 invoice.payment_failed
 ```
 
-`customer.subscription.created` is ignored by main — subscribing to it is
-harmless but has no effect.
+`customer.subscription.created` is handled by main — subscribe to it so new subscriptions activate entitlement.
 
 Copy the endpoint signing secret (`whsec_...`) into the deployment as:
 
