@@ -217,11 +217,10 @@ curl -sS https://YOUR-HOST/v1/billing/status \
 
 Required result: after the authoritative subscription event,
 `plan_code` is `starter` or `growth` and `status` is `active`/`trialing`.
-(Note the open decision in §0: in current main,
-`checkout.session.completed` alone already sets the plan active — verify
-the `customer.subscription.updated` event is also delivered and recorded,
-and treat the "checkout alone must not grant" invariant as **unproven**
-until the code is tightened.)
+(Note: since PR #19, `checkout.session.completed` alone grants nothing —
+it only records a `billing.checkout_completed` audit event. Verify the
+`customer.subscription.updated` event is also delivered and recorded;
+entitlement comes only from an active subscription.)
 
 ### Optional temporary Stripe CLI path
 
@@ -242,9 +241,10 @@ and are therefore expected to fail closed instead of granting entitlement.
 
 ## 7. Webhook synchronization invariants (verified against main @ 11b9873)
 
-- `checkout.session.completed`: in current main this **does** set the plan
-  active (see §0). Intended design: persist trusted Stripe
-  customer/subscription identifiers; never grant paid entitlement.
+- `checkout.session.completed`: grants nothing on its own (see §0) — it
+  only records a `billing.checkout_completed` audit event. Intended design:
+  persist trusted Stripe customer/subscription identifiers; never grant paid
+  entitlement on checkout alone.
 - `customer.subscription.updated`: authoritative plan/status
   synchronization; only `starter`/`growth` and active/trialing grant paid
   entitlement.

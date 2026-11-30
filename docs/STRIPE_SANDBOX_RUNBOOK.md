@@ -18,12 +18,11 @@ Stripe Test Mode.
 - Only a verified Stripe webhook may change subscription entitlement.
 - Run database migrations before sending billing webhooks.
 
-> ⚠️ **Open decision — checkout.session.completed grants entitlement in
-> current main.** `handle_checkout_session_completed` sets the subscription
-> to `active` directly (defaulting to `starter` if Stripe metadata has no
-> `plan_code`). The original invariant ("checkout alone never grants") does
-> not hold in the code as written. Treat the lifecycle as unproven-strict
-> until the owner decides (tighten the code, or accept the behaviour).
+> ✅ **Resolved 2026-11-30 (PR #19): checkout.session.completed alone no
+> longer grants entitlement.** `handle_checkout_session_completed` only
+> records a `billing.checkout_completed` audit event. Entitlement now comes
+> only from `customer.subscription.created` / `.updated` with status `active`
+> (or `invoice.payment_succeeded`).
 
 ## 1. Create Stripe test products and recurring prices
 
