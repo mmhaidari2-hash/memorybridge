@@ -277,4 +277,4 @@ This release does not claim zero-knowledge encryption, end-to-end encryption, co
 
 ## License
 
-No open-source license has been selected yet. Until a license is added, copyright remains with the repository owner and reuse rights are not automatically granted.
+MemoryBridge is licensed under the Business Source License 1.1 (BSL 1.1). See [LICENSE](LICENSE) for the full text, including the Additional Use Grant, the Change Date (2030-11-30) and the Change License (Apache License, Version 2.0).
