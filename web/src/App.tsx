@@ -1101,6 +1101,9 @@ function Landing() {
   const [result, setResult] = useState<SignupResult | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  /* Round 11: the nav keycap that was clicked stays visibly depressed /
+     locked-in (is-active) until another one is chosen. */
+  const [navActive, setNavActive] = useState("");
   const [dashNav, setDashNav] = useState("Overview");
 
   useEffect(() => {
@@ -1190,11 +1193,11 @@ function Landing() {
           MemoryBridge
         </a>
         <nav className={`nav-links${menuOpen ? " is-open" : ""}`} aria-label="Main">
-          <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
-          <a href="#architecture" onClick={() => setMenuOpen(false)}>Architecture</a>
-          <a href="#security" onClick={() => setMenuOpen(false)}>Security</a>
-          <a href="#pricing" onClick={() => setMenuOpen(false)}>Pricing</a>
-          <a href="#docs" onClick={() => setMenuOpen(false)}>Docs</a>
+          <a href="#features" className={navActive === "features" ? "is-active" : ""} onClick={() => { setNavActive("features"); setMenuOpen(false); }}>Features</a>
+          <a href="#architecture" className={navActive === "architecture" ? "is-active" : ""} onClick={() => { setNavActive("architecture"); setMenuOpen(false); }}>Architecture</a>
+          <a href="#security" className={navActive === "security" ? "is-active" : ""} onClick={() => { setNavActive("security"); setMenuOpen(false); }}>Security</a>
+          <a href="#pricing" className={navActive === "pricing" ? "is-active" : ""} onClick={() => { setNavActive("pricing"); setMenuOpen(false); }}>Pricing</a>
+          <a href="#docs" className={navActive === "docs" ? "is-active" : ""} onClick={() => { setNavActive("docs"); setMenuOpen(false); }}>Docs</a>
         </nav>
         <div className="nav-actions">
           <button type="button" className="btn btn-glass btn-sm" onClick={() => { setSheet("signin"); setMenuOpen(false); }}>
@@ -1319,7 +1322,7 @@ function Landing() {
             <p className="section-lead reveal">
               {stripeEnabled
                 ? "Card checkout is live. Create a tenant and pay with Stripe."
-                : "Self-serve Free works now. Paid card checkout activates after Stripe keys are set on the server."}
+                : "Instant provisioning on Cloud, or deploy on your own infrastructure in minutes."}
             </p>
             <div className="plan-grid" role="listbox" aria-label="Pricing plans">
               {PLANS.map((p) => {

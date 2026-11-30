@@ -93,9 +93,36 @@ input, select { font-family: inherit; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 800; font-size: 1.05rem; letter-spacing: -0.01em; }
 .brand:hover { text-decoration: none; }
 .brand-mark { width: 34px; height: 34px; flex: none; }
-.nav-links { display: flex; gap: 4px; }
-.nav-links a { color: var(--muted); font-weight: 500; font-size: 0.95rem; padding: 8px 13px; border-radius: 10px; }
-.nav-links a:hover { color: var(--text); text-decoration: none; background: rgba(148, 163, 184, 0.08); }
+.nav-links { display: flex; gap: 6px; }
+/* Round 11: nav links are physical 3D raised glass keycaps — dark-glass
+   body, light-catching top rim, thick physical bottom edge, drop shadow.
+   Active tab sits depressed/locked-in with a cyan bottom indicator glow. */
+.nav-links a {
+  color: var(--muted); font-weight: 600; font-size: 0.95rem; padding: 8px 14px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
+  border-bottom: 3px solid rgba(0, 0, 0, 0.75);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+  transition: transform 0.15s, box-shadow 0.2s, color 0.2s, background 0.2s, border-color 0.2s;
+}
+.nav-links a:hover {
+  color: var(--text); text-decoration: none; background: rgba(255, 255, 255, 0.07);
+  transform: translateY(-1px); border-top-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55), inset 0 1px 1px rgba(255, 255, 255, 0.2);
+}
+.nav-links a:active { transform: translateY(1px); }
+.nav-links a.is-active {
+  color: var(--text); background: rgba(56, 189, 248, 0.14);
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  border-bottom: 3px solid rgba(56, 189, 248, 0.9);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(56, 189, 248, 0.35),
+    0 0 14px rgba(56, 189, 248, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.4);
+  transform: translateY(1px);
+}
 .nav-actions { display: flex; align-items: center; gap: 10px; }
 /* Audit fix: "Sign in" wrapped to two lines at 320px. Scoped to the nav
    only — a global nowrap broke the deploy-panel CTA (322px wide at 320px). */
@@ -109,7 +136,7 @@ input, select { font-family: inherit; }
   padding: 11px 22px; border: 1px solid transparent; transition: transform 0.15s, box-shadow 0.2s, background 0.2s;
   position: relative; overflow: hidden; /* contains the :active light-pulse ripple */
 }
-.btn:hover { text-decoration: none; transform: translateY(-2px); }
+.btn:hover { text-decoration: none; transform: translateY(-1px); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 /* Crisp radial light-pulse fired on press (round 10 refactor). */
 .btn::after {
@@ -122,75 +149,75 @@ input, select { font-family: inherit; }
 .btn-glow {
   background: linear-gradient(135deg, #38bdf8, #6366f1);
   color: #fff;
-  /* Round 10 refactor: tactile 3D raised glass CTA (owner's brief — the
-     brief wins over the flat-pill finding). Multi-layered top specular
-     highlight, deep bottom bevel, hard base edge, soft drop shadow and a
-     subtle outer cyan/indigo rim glow. Press compresses physically. */
+  /* Round 11: distinct 3D physical bevel — real 4px bottom edge in a darker
+     shade of the base colour (deep indigo #1e40af), 0.4-alpha top specular
+     edge, 0 8px 18px elevation shadow. Press compresses like a hardware
+     switch: translateY(3px), bottom edge collapses to 1px, shadow tightens.
+     (Overrides round 10's -2px/+2px press numbers.) */
   border: 1px solid rgba(186, 230, 253, 0.55);
+  border-bottom: 4px solid #1e40af;
   box-shadow:
     0 0 0 1px rgba(125, 211, 252, 0.5),
-    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
     inset 0 -2px 4px rgba(0, 0, 0, 0.4),
     inset 1px 0 0 rgba(255, 255, 255, 0.15),
     inset -1px 0 0 rgba(2, 6, 23, 0.2),
-    0 3px 0 rgba(2, 6, 23, 0.55),
-    0 6px 20px rgba(0, 0, 0, 0.6),
+    0 8px 18px rgba(0, 0, 0, 0.65),
     0 12px 32px rgba(56, 189, 248, 0.45);
 }
 .btn-glow:hover {
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow:
     0 0 0 1px rgba(125, 211, 252, 0.8),
     0 0 18px rgba(56, 189, 248, 0.55),
-    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
     inset 0 -2px 4px rgba(0, 0, 0, 0.4),
     inset 1px 0 0 rgba(255, 255, 255, 0.2),
     inset -1px 0 0 rgba(2, 6, 23, 0.2),
-    0 3px 0 rgba(2, 6, 23, 0.55),
-    0 8px 24px rgba(0, 0, 0, 0.6),
+    0 10px 22px rgba(0, 0, 0, 0.65),
     0 16px 40px rgba(56, 189, 248, 0.6);
 }
 .btn-glow:active {
-  transform: translateY(2px) scale(0.98);
+  transform: translateY(3px);
+  border-bottom-width: 1px;
   box-shadow:
     0 0 0 1px rgba(125, 211, 252, 0.5),
     inset 0 1px 1px rgba(255, 255, 255, 0.3),
     inset 0 -2px 4px rgba(0, 0, 0, 0.5),
     inset 0 2px 6px rgba(0, 0, 0, 0.35),
-    0 1px 0 rgba(2, 6, 23, 0.55),
-    0 4px 12px rgba(56, 189, 248, 0.35),
-    0 2px 6px rgba(0, 0, 0, 0.4);
+    0 2px 6px rgba(0, 0, 0, 0.5),
+    0 4px 12px rgba(56, 189, 248, 0.35);
 }
 .btn-glass {
   background: rgba(148, 163, 184, 0.08);
-  border-color: rgba(148, 163, 184, 0.3);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-bottom: 4px solid rgba(0, 0, 0, 0.75);
   color: var(--text);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  /* Same raised family, lighter: top highlight + bottom bevel + base edge. */
+  /* Same raised family, lighter: 0.4-alpha top specular + 4px bottom edge
+     + 0 8px 18px elevation. Press: translateY(3px), edge collapses to 1px. */
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
     inset 0 -2px 4px rgba(0, 0, 0, 0.35),
-    0 2px 0 rgba(2, 6, 23, 0.4),
-    0 6px 20px rgba(0, 0, 0, 0.5);
+    0 8px 18px rgba(0, 0, 0, 0.65);
 }
 .btn-glass:hover {
   background: rgba(148, 163, 184, 0.14);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
   box-shadow:
     0 0 0 1px rgba(125, 211, 252, 0.35),
-    inset 0 1px 1px rgba(255, 255, 255, 0.25),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
     inset 0 -2px 4px rgba(0, 0, 0, 0.35),
-    0 2px 0 rgba(2, 6, 23, 0.4),
-    0 8px 24px rgba(0, 0, 0, 0.55);
+    0 10px 22px rgba(0, 0, 0, 0.65);
 }
 .btn-glass:active {
-  transform: translateY(2px) scale(0.98);
+  transform: translateY(3px);
+  border-bottom-width: 1px;
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.15),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
     inset 0 -2px 4px rgba(0, 0, 0, 0.45),
     inset 0 2px 6px rgba(0, 0, 0, 0.3),
-    0 1px 0 rgba(2, 6, 23, 0.4),
-    0 3px 8px rgba(0, 0, 0, 0.3);
+    0 2px 6px rgba(0, 0, 0, 0.5);
 }
 .btn-lg { padding: 14px 28px; font-size: 1.02rem; }
 .btn-sm { padding: 9px 18px; font-size: 0.9rem; }
@@ -543,7 +570,13 @@ input, select { font-family: inherit; }
 .dash-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
 .dash-encryption {
   border: 1px solid rgba(56, 189, 248, 0.4); border-radius: var(--radius); padding: 18px;
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.12), rgba(99, 102, 241, 0.06));
+  /* Round 11: the old linear gradient left a darker translucent square
+     bleeding over the card's top-left corner. overflow: hidden clips all
+     paint inside the rounded border, and one uniform radial gradient
+     (centred at the top edge) replaces the linear fill so the tint is
+     even across the whole card. */
+  overflow: hidden;
+  background: radial-gradient(130% 130% at 50% 0%, rgba(56, 189, 248, 0.14), rgba(99, 102, 241, 0.06) 65%, rgba(99, 102, 241, 0.04));
   box-shadow: 0 0 32px rgba(56, 189, 248, 0.18);
 }
 .dash-encryption h4 { margin-bottom: 10px; }

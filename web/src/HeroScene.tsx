@@ -17,6 +17,11 @@ import * as THREE from "three";
  * opacity — the owner still found round 9 "cleaner" than his sample.
  * Counts stay small (58 packets total); perf guards unchanged.
  *
+ * Round 11: crisper deck wordmark — 2048px texture, dark glass pill
+ * behind the text, sRGB + max anisotropy, larger plane clear of the
+ * vault glow; crisp edge lines on every bridge segment, brighter rails,
+ * stronger vault mid edges. DPR cap stays at 2 (perf guard).
+ *
  * Perf guards (mandatory):
  * - devicePixelRatio capped at 2
  * - rendering pauses when the canvas is offscreen (IntersectionObserver)
@@ -71,25 +76,50 @@ function makeGlowTexture(): THREE.CanvasTexture {
 /** The "MemoryBridge" wordmark painted on the bridge deck, sample-style.
     Round 10 refactor: bigger, crisper canvas (1280px) and a larger plane,
     centred on the deck apex and clear of the vault glow so the wordmark is
-    fully legible, never clipped by the vault's light. */
-function makeTextTexture(text: string): THREE.CanvasTexture {
+    fully legible, never clipped by the vault's light.
+    Round 11: 2048px canvas, 200px extra-bold type, a dark glass pill
+    painted behind the text so it stays high-contrast on the bright deck,
+    sRGB colour space + the GPU's maximum anisotropy — crisp on high-DPI
+    screens instead of a soft white blur. */
+function makeTextTexture(text: string, maxAnisotropy: number): THREE.CanvasTexture {
   const c = document.createElement("canvas");
-  c.width = 1280;
-  c.height = 224;
+  c.width = 2048;
+  c.height = 360;
   const ctx = c.getContext("2d");
   if (ctx) {
     ctx.clearRect(0, 0, c.width, c.height);
-    ctx.font = "700 128px Inter, 'Segoe UI', system-ui, sans-serif";
+    ctx.font = "800 200px Inter, 'Segoe UI', system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(224, 242, 254, 0.98)";
+    const tw = ctx.measureText(text).width;
+    // dark glass pill behind the wordmark — the contrast anchor
+    const padX = 110;
+    const pillW = Math.min(tw + padX * 2, c.width - 40);
+    const pillH = 280;
+    const pillX = (c.width - pillW) / 2;
+    const pillY = (c.height - pillH) / 2;
+    const r = 70;
+    ctx.beginPath();
+    ctx.moveTo(pillX + r, pillY);
+    ctx.arcTo(pillX + pillW, pillY, pillX + pillW, pillY + pillH, r);
+    ctx.arcTo(pillX + pillW, pillY + pillH, pillX, pillY + pillH, r);
+    ctx.arcTo(pillX, pillY + pillH, pillX, pillY, r);
+    ctx.arcTo(pillX, pillY, pillX + pillW, pillY, r);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(6, 9, 19, 0.62)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.5)";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
     // dark halo so white text stays legible on the bright glass deck
     ctx.shadowColor = "rgba(6, 9, 19, 0.9)";
     ctx.shadowBlur = 14;
-    ctx.fillText(text, 640, 114);
+    ctx.fillText(text, c.width / 2, c.height / 2 + 8);
   }
   const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(8, maxAnisotropy);
   return tex;
 }
 
@@ -147,7 +177,7 @@ export default function HeroScene() {
     const textures: THREE.Texture[] = [];
     const glowTex = makeGlowTexture();
     textures.push(glowTex);
-    const textTex = makeTextTexture("MemoryBridge");
+    const textTex = makeTextTexture("MemoryBridge", renderer.capabilities.getMaxAnisotropy());
     textures.push(textTex);
 
     const world = new THREE.Group();
@@ -227,6 +257,9 @@ export default function HeroScene() {
     const deckMat = glassMaterial(new THREE.Color("#a5f3fc"), 0.42);
     const segGeo = new THREE.BoxGeometry(1, 0.3, 1.75);
     const segPts = bridgeCurve.getSpacedPoints(12);
+    // Round 11: crisp edge lines on every deck segment + brighter rails so
+    // the glass bridge reads ultra-crisp on high-DPI screens.
+    const segEdges = edgeLines(segGeo, 0x7dd3fc, 0.75);
     for (let i = 0; i < segPts.length - 1; i += 1) {
       const a = segPts[i];
       const b = segPts[i + 1];
@@ -234,10 +267,14 @@ export default function HeroScene() {
       seg.position.copy(a).lerp(b, 0.5);
       seg.scale.x = a.distanceTo(b) + 0.12;
       seg.rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
-      bridge.add(seg);
+      const edges = segEdges.clone();
+      edges.position.copy(seg.position);
+      edges.scale.copy(seg.scale);
+      edges.rotation.copy(seg.rotation);
+      bridge.add(seg, edges);
     }
     // luminous rails along both deck edges
-    const railMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.65 });
+    const railMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85 });
     [-0.82, 0.82].forEach((zOff) => {
       const railCurve = new THREE.CatmullRomCurve3(
         bridgeCurve.points.map((p) => new THREE.Vector3(p.x, p.y + 0.17, p.z + zOff)),
@@ -248,11 +285,13 @@ export default function HeroScene() {
     // "MemoryBridge" wordmark painted on the deck at the apex.
     // DoubleSide: the camera sits slightly below the label's height, so a
     // front-only plane would be backface-culled and invisible (round 9 bug).
+    // Round 11: larger plane (2048px texture aspect), shifted left of the
+    // vault glow so the pill-backed wordmark is crisp and fully unclipped.
     const deckLabel = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.6, 0.63),
+      new THREE.PlaneGeometry(4.4, 0.77),
       new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0.98, depthWrite: false, side: THREE.DoubleSide }),
     );
-    deckLabel.position.set(0.0, 1.28, 0);
+    deckLabel.position.set(-0.15, 1.32, 0);
     deckLabel.rotation.set(-Math.PI / 2 + 0.3, 0, -0.06);
     deckLabel.renderOrder = 3;
     bridge.add(deckLabel);
@@ -276,7 +315,7 @@ export default function HeroScene() {
     const outerEdges = edgeLines(outerGeo, 0x38bdf8, 1);
     const midGeo = new THREE.BoxGeometry(2.35, 2.35, 2.35);
     const mid = new THREE.Mesh(midGeo, glassMaterial(INDIGO, 0.3));
-    const midEdges = edgeLines(midGeo, 0x818cf8, 0.55);
+    const midEdges = edgeLines(midGeo, 0x818cf8, 0.75); /* Round 11: crisper vault edges */
     const core = new THREE.Mesh(
       new THREE.BoxGeometry(1.25, 1.25, 1.25),
       new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.8 }),
