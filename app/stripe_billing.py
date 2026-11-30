@@ -294,29 +294,38 @@ def handle_checkout_session_completed(
     *,
     event_created: Optional[int] = None,
 ) -> None:
+    """Acknowledge a completed checkout without granting entitlement.
+
+    A checkout only proves the customer finished the Stripe Checkout flow;
+    it is not proof of a live subscription. The paid plan becomes active
+    only when Stripe reports the subscription itself as active
+    (``customer.subscription.created`` / ``updated`` with status ``active``,
+    or ``invoice.payment_succeeded`` for the subscription).
+
+    This handler therefore only records an audit event. It deliberately
+    never touches ``TenantSubscription``: no plan change, no status change,
+    no ``stripe_subscription_id``/``stripe_customer_id`` link, and no
+    ``last_stripe_event_ts`` watermark — a checkout event must not be able
+    to discard the subscription event that follows it, which usually
+    carries an earlier ``created`` timestamp.
+    """
     metadata = session.get("metadata") or {}
     tenant_id = metadata.get("tenant_id") or session.get("client_reference_id")
-    plan_code = metadata.get("plan_code") or "starter"
-    applied = apply_subscription_snapshot(
+    if not tenant_id:
+        logger.info(
+            "stripe_checkout_ignored_no_tenant session_id=%s", session.get("id")
+        )
+        return
+    record_audit(
         db,
         tenant_id=tenant_id,
-        stripe_customer_id=session.get("customer"),
-        stripe_subscription_id=session.get("subscription"),
-        plan_code=plan_code,
-        status="active",
-        event_created=event_created,
+        actor_type="stripe",
+        actor_id=session.get("id"),
+        action="billing.checkout_completed",
+        outcome="success",
+        resource_type="plan",
+        resource_id=metadata.get("plan_code") or "starter",
     )
-    if tenant_id and applied is not None:
-        record_audit(
-            db,
-            tenant_id=tenant_id,
-            actor_type="stripe",
-            actor_id=session.get("id"),
-            action="billing.checkout_completed",
-            outcome="success",
-            resource_type="plan",
-            resource_id=plan_code,
-        )
 
 
 def handle_subscription_updated(
@@ -589,7 +598,7 @@ def _process_stripe_event(db: Session, event: Any) -> Dict[str, Any]:
 
     if event_type == "checkout.session.completed":
         handle_checkout_session_completed(db, payload, event_created=event_created)
-    elif event_type == "customer.subscription.updated":
+    elif event_type in ("customer.subscription.created", "customer.subscription.updated"):
         handle_subscription_updated(db, payload, event_created=event_created)
     elif event_type == "customer.subscription.deleted":
         handle_subscription_deleted(db, payload, event_created=event_created)

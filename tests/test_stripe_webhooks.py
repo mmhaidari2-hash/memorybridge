@@ -20,7 +20,7 @@ from sqlalchemy.pool import StaticPool
 from app.billing import ensure_plans
 from app.config import clear_settings_cache
 from app.database import Base, get_db, set_session_factory
-from app.models import Plan, StripeWebhookEvent, StripeWebhookInbox, Tenant, TenantSubscription, ServiceApiKey
+from app.models import AuditEvent, Plan, StripeWebhookEvent, StripeWebhookInbox, Tenant, TenantSubscription, ServiceApiKey
 from app.rate_limit import rate_limiter
 from app import stripe_billing
 from main import app
@@ -70,11 +70,19 @@ def _seed_tenant() -> str:
     return created.json()["id"]
 
 
-def test_checkout_completed_activates_plan_idempotently():
+def test_checkout_completed_alone_does_not_activate_plan():
+    """Regression: checkout.session.completed must NEVER grant entitlement.
+
+    The checkout only proves the customer finished the Stripe Checkout
+    flow. The plan becomes active only when Stripe reports the
+    subscription itself as active (customer.subscription.created here).
+    The checkout is still recorded (audit row) and deduplicated, and a
+    duplicate subscription event must not double-apply.
+    """
     reset_database()
     tenant_id = _seed_tenant()
 
-    event = {
+    checkout_event = {
         "id": "evt_test_checkout_1",
         "type": "checkout.session.completed",
         "created": 1_700_000_100,
@@ -89,20 +97,61 @@ def test_checkout_completed_activates_plan_idempotently():
         },
     }
 
-    first = stripe_billing.process_stripe_event(event)
+    first = stripe_billing.process_stripe_event(checkout_event)
     assert first["duplicate"] is False
+    with TestingSessionLocal() as db:
+        sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
+        plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
+        assert plan.code == "free"
+        assert sub.stripe_subscription_id is None
+        assert sub.last_stripe_event_ts == 0
+        assert (
+            db.query(AuditEvent)
+            .filter(
+                AuditEvent.tenant_id == tenant_id,
+                AuditEvent.action == "billing.checkout_completed",
+            )
+            .count()
+            == 1
+        )
+
+    # The subscription event is what grants entitlement.
+    created_event = {
+        "id": "evt_test_sub_created_1",
+        "type": "customer.subscription.created",
+        "created": 1_700_000_200,
+        "data": {
+            "object": {
+                "id": "sub_test_1",
+                "customer": "cus_test_1",
+                "status": "active",
+                "metadata": {"tenant_id": tenant_id, "plan_code": "starter"},
+            }
+        },
+    }
+    created = stripe_billing.process_stripe_event(created_event)
+    assert created["duplicate"] is False
     with TestingSessionLocal() as db:
         sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
         plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
         assert plan.code == "starter"
         assert sub.status == "active"
         assert sub.stripe_subscription_id == "sub_test_1"
-        assert sub.last_stripe_event_ts == 1_700_000_100
+        assert sub.last_stripe_event_ts == 1_700_000_200
 
-    second = stripe_billing.process_stripe_event(event)
+    # Duplicate deliveries change nothing.
+    second = stripe_billing.process_stripe_event(checkout_event)
     assert second["duplicate"] is True
+    third = stripe_billing.process_stripe_event(created_event)
+    assert third["duplicate"] is True
     with TestingSessionLocal() as db:
         assert db.query(StripeWebhookEvent).filter(StripeWebhookEvent.id == "evt_test_checkout_1").count() == 1
+        assert db.query(StripeWebhookEvent).filter(StripeWebhookEvent.id == "evt_test_sub_created_1").count() == 1
+        sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
+        plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
+        assert plan.code == "starter"
+        assert sub.status == "active"
+        assert sub.last_stripe_event_ts == 1_700_000_200
 
 
 def test_subscription_deleted_and_payment_failed_states():
@@ -112,13 +161,13 @@ def test_subscription_deleted_and_payment_failed_states():
     stripe_billing.process_stripe_event(
         {
             "id": "evt_activate",
-            "type": "checkout.session.completed",
+            "type": "customer.subscription.created",
             "created": 1_700_000_200,
             "data": {
                 "object": {
-                    "id": "cs_2",
+                    "id": "sub_2",
                     "customer": "cus_2",
-                    "subscription": "sub_2",
+                    "status": "active",
                     "metadata": {"tenant_id": tenant_id, "plan_code": "growth"},
                 }
             },
@@ -253,10 +302,13 @@ def test_webhook_persists_inbox_then_processes():
         inbox = db.query(StripeWebhookInbox).filter(StripeWebhookInbox.id == "evt_async_1").one()
         assert inbox.status == "processed"
         assert inbox.event_type == "checkout.session.completed"
+        # Checkout alone grants nothing: the plan stays free and the
+        # subscription row is untouched (no link, no watermark).
         sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
         plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
-        assert plan.code == "starter"
-        assert sub.last_stripe_event_ts == 1_700_000_600
+        assert plan.code == "free"
+        assert sub.stripe_subscription_id is None
+        assert sub.last_stripe_event_ts == 0
 
 
 def test_webhook_duplicate_delivery_still_returns_200():
