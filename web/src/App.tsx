@@ -126,10 +126,10 @@ function estimateTokens(text: string): number {
 function BrandMark() {
   return (
     <svg className="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <rect width="64" height="64" rx="16" fill="#e85c2b" />
-      <path d="M14 34c8-14 28-14 36 0" stroke="#141210" strokeWidth="4" strokeLinecap="round" />
-      <path d="M18 40c6-10 22-10 28 0" stroke="#f4f1ea" strokeWidth="3" strokeLinecap="round" opacity=".85" />
-      <circle cx="32" cy="24" r="4" fill="#141210" />
+      <rect width="64" height="64" rx="16" fill="#c24e1b" />
+      <path d="M14 34c8-14 28-14 36 0" stroke="#241a10" strokeWidth="4" strokeLinecap="round" />
+      <path d="M18 40c6-10 22-10 28 0" stroke="#faf4e8" strokeWidth="3" strokeLinecap="round" opacity=".85" />
+      <circle cx="32" cy="24" r="4" fill="#241a10" />
     </svg>
   );
 }
@@ -142,13 +142,13 @@ function SealStamp() {
       <defs>
         <path id="seal-circle" d="M50,50 m-36,0 a36,36 0 1,1 72,0 a36,36 0 1,1 -72,0" fill="none" />
       </defs>
-      <circle cx="50" cy="50" r="48" fill="none" stroke="#e85c2b" strokeWidth="1.5" />
-      <circle cx="50" cy="50" r="26" fill="none" stroke="#f4f1ea" strokeWidth="1" opacity="0.5" />
-      <text fill="#f4f1ea" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2.5">
+      <circle cx="50" cy="50" r="48" fill="none" stroke="#c24e1b" strokeWidth="1.5" />
+      <circle cx="50" cy="50" r="26" fill="none" stroke="#241a10" strokeWidth="1" opacity="0.5" />
+      <text fill="#241a10" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" letterSpacing="2.5">
         <textPath href="#seal-circle">MEMORYBRIDGE · APPEND-ONLY ·</textPath>
       </text>
-      <path d="M38 56c6-10 18-10 24 0" stroke="#e85c2b" strokeWidth="3" fill="none" strokeLinecap="round" />
-      <circle cx="50" cy="42" r="3.5" fill="#e85c2b" />
+      <path d="M38 56c6-10 18-10 24 0" stroke="#c24e1b" strokeWidth="3" fill="none" strokeLinecap="round" />
+      <circle cx="50" cy="42" r="3.5" fill="#c24e1b" />
     </svg>
   );
 }
@@ -163,25 +163,25 @@ function SealStamp() {
 function VaultDoor({ phase }: { phase: "idle" | "sealing" | "sealed" | "denied" }) {
   return (
     <svg className={`vault-door vault-${phase}`} viewBox="0 0 220 220" role="img" aria-label={`Vault door — ${phase}`}>
-      <rect x="10" y="10" width="200" height="200" rx="28" fill="#17171a" stroke="#2a2a2e" strokeWidth="1.5" />
-      <circle cx="110" cy="110" r="78" fill="#1d1d20" stroke="#333338" strokeWidth="1.5" />
-      <circle cx="110" cy="110" r="62" fill="none" stroke="#2e2e33" strokeWidth="1" strokeDasharray="3 5" />
+      <rect x="10" y="10" width="200" height="200" rx="28" fill="#fffdf8" stroke="#d8c9a8" strokeWidth="1.5" />
+      <circle cx="110" cy="110" r="78" fill="#f4ead7" stroke="#d8c9a8" strokeWidth="1.5" />
+      <circle cx="110" cy="110" r="62" fill="none" stroke="#c9b78f" strokeWidth="1" strokeDasharray="3 5" />
       {[45, 135, 225, 315].map((a) => {
         const rad = (a * Math.PI) / 180;
         const x = 110 + 78 * Math.cos(rad);
         const y = 110 + 78 * Math.sin(rad);
-        return <circle key={a} cx={x} cy={y} r="6" fill="#26262a" stroke="#3a3a40" strokeWidth="1" />;
+        return <circle key={a} cx={x} cy={y} r="6" fill="#efe3c8" stroke="#c9b78f" strokeWidth="1" />;
       })}
       <g className="vault-dial">
-        <circle cx="110" cy="110" r="34" fill="#232327" stroke="#e85c2b" strokeWidth="2" />
+        <circle cx="110" cy="110" r="34" fill="#fffdf8" stroke="#c24e1b" strokeWidth="2" />
         {[0, 60, 120, 180, 240, 300].map((a) => {
           const rad = (a * Math.PI) / 180;
-          return <line key={a} x1="110" y1="110" x2={110 + 26 * Math.cos(rad)} y2={110 + 26 * Math.sin(rad)} stroke="#f4f1ea" strokeWidth="2.5" strokeLinecap="round" opacity=".8" />;
+          return <line key={a} x1="110" y1="110" x2={110 + 26 * Math.cos(rad)} y2={110 + 26 * Math.sin(rad)} stroke="#241a10" strokeWidth="2.5" strokeLinecap="round" opacity=".8" />;
         })}
-        <circle cx="110" cy="110" r="7" fill="#e85c2b" />
+        <circle cx="110" cy="110" r="7" fill="#c24e1b" />
       </g>
-      <rect className="vault-glint" x="30" y="18" width="160" height="26" rx="13" fill="#fff" opacity="0" />
-      <text x="110" y="205" textAnchor="middle" fill="#71717a" fontSize="10" fontFamily="IBM Plex Mono, monospace" letterSpacing="3">
+      <rect className="vault-glint" x="30" y="18" width="160" height="26" rx="13" fill="#ffe3b3" opacity="0" />
+      <text x="110" y="205" textAnchor="middle" fill="#6b5b47" fontSize="10" fontFamily="IBM Plex Mono, monospace" letterSpacing="3">
         {phase === "sealed" ? "SEALED · AES-256-GCM" : phase === "denied" ? "ACCESS DENIED · 404" : phase === "sealing" ? "SEALING…" : "VAULT · IDLE"}
       </text>
     </svg>
@@ -389,7 +389,7 @@ function sleep(ms: number): Promise<void> {
 
 type VaultPhase = "idle" | "sealing" | "sealed" | "denied";
 
-function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
+function DemoVault({ onWhatIsSimulated, onDemoEvent }: { onWhatIsSimulated: () => void; onDemoEvent: (text: string) => void }) {
   const [summary, setSummary] = useState(PRESETS[0].label);
   const [stage, setStage] = useState(PRESETS[0].stage);
   const [entries, setEntries] = useState<DemoEntry[]>([]);
@@ -496,6 +496,7 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
         ),
       },
     ]);
+    onDemoEvent("agent stored a memory");
     setBusy(false);
     return mem;
   }
@@ -538,6 +539,7 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
         ),
       },
     ]);
+    onDemoEvent("agent recalled a session");
   }
 
   function wrongTenant() {
@@ -575,6 +577,7 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
         ),
       },
     ]);
+    onDemoEvent("wrong tenant got a 404");
   }
 
   function deleteNow() {
@@ -620,6 +623,7 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
     // Undo instead of confirm: the delete already happened; one tap brings it back.
     showToast("Memory deleted");
     undoRef.current = mem;
+    onDemoEvent("agent deleted a memory");
   }
 
   function undoDelete() {
@@ -629,6 +633,7 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
     setStored(mem);
     setPhase("sealed");
     setToast(null);
+    onDemoEvent("agent restored a memory");
     setEntries((prev) =>
       pushEntry(prev, {
         dot: "stored",
@@ -714,15 +719,25 @@ function DemoVault({ onWhatIsSimulated }: { onWhatIsSimulated: () => void }) {
           <p className="vault-sub">
             Type a memory. Watch it seal. Recall it — and try to steal it from another tenant.
           </p>
-          {/* The time rail (Tiimo lesson): one memory's life as touchable blocks. */}
-          <ol className="time-rail" aria-label="One memory's life">
-            {rail.map((s, i) => (
-              <li key={s.key} className={`rail-block${s.done ? " is-done" : ""}${s.active ? " is-active" : ""}`}>
-                <span className="rail-no">{i + 1}</span> {s.label}
-              </li>
-            ))}
-            <li className={`rail-block rail-wrong${triedWrong ? " is-done" : ""}`}>Wrong tenant</li>
-          </ol>
+          {/* The thread rail: one memory's life as beads on the
+              memory thread. The bead travels store → seal → recall
+              → audit as the demo runs. */}
+          <div className="thread-rail">
+            <span className="thread-line" aria-hidden="true" />
+            <span
+              className="thread-bead"
+              aria-hidden="true"
+              style={{ left: `${10 + (stepRecalled ? 3 : stepSealed ? 1 : stepStored ? 0 : 0) * 20}%` }}
+            />
+            <ol className="time-rail" aria-label="One memory's life">
+              {rail.map((s, i) => (
+                <li key={s.key} className={`rail-block${s.done ? " is-done" : ""}${s.active ? " is-active" : ""}`}>
+                  <span className="rail-no">{i + 1}</span> {s.label}
+                </li>
+              ))}
+              <li className={`rail-block rail-wrong${triedWrong ? " is-done" : ""}`}>Wrong tenant</li>
+            </ol>
+          </div>
           <button type="button" className="link-quiet" onClick={onWhatIsSimulated}>
             What runs here, and what is simulated?
           </button>
@@ -1106,6 +1121,7 @@ function ArchStory() {
       <div className="story-sticky">
         <div className="story-beam" aria-hidden="true">
           <span style={{ height: `${((active + 1) / ARCH_STEPS.length) * 100}%` }} />
+          <span className="story-bead" style={{ top: `${((active + 1) / ARCH_STEPS.length) * 100}%` }} />
         </div>
         <div className="story-now">
           <span className="story-glyph"><Glyph /></span>
@@ -1135,6 +1151,214 @@ function ArchStory() {
   );
 }
 
+/* ---------------- live-activity strip (GitHub lesson) ----------------
+   Anonymised ticking feed. Two kinds of lines, both honest: lines the
+   visitor's own demo run writes (real, from this browser), and
+   clearly-labelled samples generated in the browser every few seconds
+   so the strip is alive before the first run. No real tenants, no
+   invented metrics — the strip says so on its face. */
+type FeedItem = { id: number; text: string; at: number; sample: boolean };
+
+const SAMPLE_FEED = [
+  "agent stored 12 memories",
+  "agent recalled a session",
+  "tenant sealed 4 memories",
+  "audit wrote 9 events",
+  "agent stored 3 memories",
+  "tenant rotated a service key",
+];
+
+function ago(at: number, now: number): string {
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 5) return "just now";
+  if (s < 60) return `${s}s ago`;
+  return `${Math.floor(s / 60)}m ago`;
+}
+
+function ActivityFeed({ items, now }: { items: FeedItem[]; now: number }) {
+  return (
+    <div className="activity-strip" aria-label="Live activity">
+      <div className="wrap activity-inner">
+        <span className="activity-label">
+          <span className="live-dot" aria-hidden="true" />
+          <span>Live activity</span>
+        </span>
+        <div className="activity-items" aria-live="polite">
+          {items.map((it) => (
+            <span className="activity-item" key={it.id}>
+              <span className="act-dot" aria-hidden="true">●</span> {it.text} <time>{ago(it.at, now)}</time>
+            </span>
+          ))}
+        </div>
+        <span className="activity-note">Simulated feed — run the demo to add real events</span>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- workflow: Store → Recall → Audit ----------------
+   Apple's formula: one visual, one benefit line, two actions each.
+   Visuals are REAL product shapes: a real store call, a real recall
+   response, a real audit-log excerpt. Every benefit line carries its
+   spec one click away. */
+function WorkflowSteps() {
+  return (
+    <div className="workflow-steps">
+      <article className="workflow-step reveal">
+        <span className="wf-bead" aria-hidden="true">01</span>
+        <div>
+          <h3>Store it in one call.</h3>
+          <p className="wf-benefit">
+            Your agent sends a summary. <b>MemoryBridge seals it with AES-256-GCM before it
+            touches Postgres</b> — the plaintext never reaches the disk.
+          </p>
+          <p className="wf-spec">
+            <a className="spec-link" href="/docs">Spec: POST /v1/memory/store →</a>
+          </p>
+          <div className="wf-actions">
+            <a className="btn btn-line" href="#vault">Try it in the demo</a>
+            <a className="link-quiet" href="/docs">API reference</a>
+          </div>
+        </div>
+        <div className="wf-visual">
+          <header>
+            <span>POST /v1/memory/store</span>
+            <span className="status-pill dark-ok">201</span>
+          </header>
+          <pre>
+            {`curl -X POST $MB_URL/v1/memory/store \\
+  -H "X-MemoryBridge-Key: $MB_KEY" \\
+  -d '{"user_token": "usr_…", "summary": "Prefers Farsi docs.",
+       "stage": "onboarding"}'
+
+→ 201 {"session_token": "ses_…", "stage": "onboarding",
+       "summary": "Prefers Farsi docs."}`}
+          </pre>
+        </div>
+      </article>
+
+      <article className="workflow-step reveal">
+        <span className="wf-bead" aria-hidden="true">02</span>
+        <div>
+          <h3>Recall it exactly.</h3>
+          <p className="wf-benefit">
+            One call brings the same summary back, decrypted — <b>≈ 5 tokens in the prompt,
+            not the whole history</b>. Only the tenant that stored it can ask.
+          </p>
+          <p className="wf-spec">
+            <a className="spec-link" href="/docs">Spec: POST /v1/memory/recall →</a>
+          </p>
+          <div className="wf-actions">
+            <a className="btn btn-line" href="#vault">Recall in the demo</a>
+            <a className="link-quiet" href="#code">See the code</a>
+          </div>
+        </div>
+        <div className="wf-visual">
+          <header>
+            <span>POST /v1/memory/recall — response · shape real, values illustrative</span>
+            <span className="status-pill dark-ok">200</span>
+          </header>
+          <pre>
+            {"{\n"}
+            {"  "}
+            <span className="json-key">"session_token"</span>
+            {": "}
+            <span className="json-str">"ses_9f2c…e71a"</span>
+            {",\n  "}
+            <span className="json-key">"stage"</span>
+            {": "}
+            <span className="json-str">"onboarding"</span>
+            {",\n  "}
+            <span className="json-key">"summary"</span>
+            {": "}
+            <span className="json-str">"Prefers Farsi docs."</span>
+            {"\n}"}
+          </pre>
+        </div>
+      </article>
+
+      <article className="workflow-step reveal">
+        <span className="wf-bead" aria-hidden="true">03</span>
+        <div>
+          <h3>Audit every move.</h3>
+          <p className="wf-benefit">
+            Every store, recall and delete writes one line — <b>action, outcome, resource.
+            Never a body, never a secret</b>. A vanished memory is still accounted for.
+          </p>
+          <p className="wf-spec">
+            <a className="spec-link" href={`${REPO_URL}/blob/main/SECURITY.md`}>Spec: audit trail →</a>
+          </p>
+          <div className="wf-actions">
+            <a className="btn btn-line" href="#vault">See the trail in the demo</a>
+            <a className="link-quiet" href={`${REPO_URL}/blob/main/SECURITY.md`}>Security policy</a>
+          </div>
+        </div>
+        <div className="wf-visual">
+          <header>
+            <span>Audit trail — append-only · real actions</span>
+            <span>4 events</span>
+          </header>
+          <div className="audit-lines">
+            <div className="audit-line"><b>memory.store</b> · <span className="ok">success</span> · tenant=acme</div>
+            <div className="audit-line"><b>memory.recall</b> · <span className="ok">success</span> · tenant=acme</div>
+            <div className="audit-line"><b>memory.recall</b> · <span className="no">404 — tenant=other</span></div>
+            <div className="audit-line"><b>memory.delete</b> · <span className="ok">success</span> · tenant=acme</div>
+          </div>
+        </div>
+      </article>
+    </div>
+  );
+}
+
+/* ---------------- security: the encryption flow, step by step ----------------
+   Round 4's figure, drawn as a journey on the thread: plaintext →
+   sealed → packed → row. */
+const SEC_FLOW = [
+  { no: "1", title: "Plaintext summary", body: "Your agent sends a summary and a stage. Nothing is stored yet." },
+  { no: "2", title: "AES-256-GCM + AAD", body: "Sealed with a versioned tenant key. AAD mb:v1:tenant:user binds it to its owner." },
+  { no: "3", title: "Packed to base64", body: "base64(nonce ‖ ciphertext ‖ tag) — 12 fresh nonce bytes, a 16-byte tag, every record." },
+  { no: "4", title: "Postgres row", body: "Only the packed string, a stage and a key version reach the disk." },
+];
+
+function SecurityFlow() {
+  return (
+    <div className="sec-flow reveal" aria-label="How a memory is encrypted, step by step">
+      {SEC_FLOW.map((s) => (
+        <div className="sec-step" key={s.no}>
+          <span className="sec-bead" aria-hidden="true">{s.no}</span>
+          <h4>{s.title}</h4>
+          <p>{s.body}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---------------- integrations: each one a use case, not a logo wall ---------------- */
+const INTEGRATIONS = [
+  { name: "Python client", use: "Eleven lines to the first store — a thin wrapper over the versioned REST API." },
+  { name: "REST + cURL", use: "Any language that speaks HTTP. Same calls, same shapes, no SDK required." },
+  { name: "Docker", use: "Self-host with one script — ./scripts/dev_up.sh — on your own infrastructure." },
+  { name: "PostgreSQL", use: "One table of records. Your database, your backups, your network." },
+  { name: "Stripe", use: "Card checkout on Starter and Growth; webhooks upgrade the tenant automatically." },
+  { name: "Railway", use: "The hosted API runs on Railway — /health answers 200 when it is up." },
+  { name: "Prometheus", use: "/metrics out of the box, with rate limits and quotas beside it." },
+  { name: "GitHub", use: "Read the client and the docs in the open before you trust a claim." },
+];
+
+function IntegrationsBand() {
+  return (
+    <div className="integ-grid">
+      {INTEGRATIONS.map((it) => (
+        <div className="integ-chip reveal" key={it.name}>
+          <h3>{it.name}</h3>
+          <p>{it.use}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 type SheetKind = "signup" | "compare" | "simulated" | "api" | null;
 
 function Landing() {
@@ -1148,6 +1372,57 @@ function Landing() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SignupResult | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  const [feed, setFeed] = useState<FeedItem[]>(() => {
+    const t = Date.now();
+    return [
+      { id: 0, text: "agent stored 12 memories", at: t - 2000, sample: true },
+      { id: 1, text: "agent recalled a session", at: t - 11000, sample: true },
+      { id: 2, text: "audit wrote 9 events", at: t - 26000, sample: true },
+    ];
+  });
+  const [now, setNow] = useState(() => Date.now());
+  const feedIdRef = useRef(3);
+
+  /* Scroll reveals (only hide when JS runs) + the activity feed's
+     clock and its clearly-labelled sample lines. */
+  useEffect(() => {
+    document.documentElement.classList.add("js");
+    const els = Array.from(document.querySelectorAll(".reveal"));
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            e.target.classList.add("is-in");
+            obs.unobserve(e.target);
+          }
+        }
+      },
+      { threshold: 0.1 },
+    );
+    els.forEach((el) => obs.observe(el));
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    const samples = window.setInterval(() => {
+      setFeed((prev) => {
+        const text = SAMPLE_FEED[feedIdRef.current % SAMPLE_FEED.length];
+        const item: FeedItem = { id: feedIdRef.current, text, at: Date.now(), sample: true };
+        feedIdRef.current += 1;
+        return [item, ...prev].slice(0, 5);
+      });
+    }, 9000);
+    return () => {
+      obs.disconnect();
+      window.clearInterval(tick);
+      window.clearInterval(samples);
+    };
+  }, []);
+
+  function pushFeed(text: string) {
+    setFeed((prev) => {
+      const item: FeedItem = { id: feedIdRef.current, text, at: Date.now(), sample: false };
+      feedIdRef.current += 1;
+      return [item, ...prev].slice(0, 5);
+    });
+  }
 
   useEffect(() => {
     fetch(apiUrl("/v1/billing/config"))
@@ -1214,7 +1489,8 @@ function Landing() {
           MemoryBridge
         </a>
         <nav className="nav-links" aria-label="Main">
-          <a href="#vault">Vault</a>
+          <a href="#vault">Demo</a>
+          <a href="#workflow">Workflow</a>
           <a href="#architecture">How it works</a>
           <a href="#security">Security</a>
           <a href="#pricing">Pricing</a>
@@ -1226,31 +1502,55 @@ function Landing() {
       </header>
 
       <main>
-        {/* ---------------- hero: the vault IS the product ---------------- */}
+        {/* ---------------- hero: buyer + outcome in the first 8 words ---------------- */}
         <section className="hero" id="top">
           <div className="wrap">
-            <h1 className="hero-title">
-              Store it once. <span className="seal-word">Recall it exactly.</span>
-            </h1>
-            <p className="hero-sub">
-              Your agent stores a summary. The vault seals it with{" "}
-              <span className="nowrap">AES-256-GCM</span>. One call brings
-              it back — for the tenant that stored it, and no one else.
-            </p>
-            <div className="cta-row">
-              <button type="button" className="btn btn-seal btn-lg" onClick={() => openSignup("free")}>
-                Start building — free
-              </button>
-              <a className="btn btn-ghost btn-lg" href="#code">
-                See the code
-              </a>
-            </div>
-            <p className="hero-note">
-              <span className="tick">✓</span> No card required for Free · Self-host or use the cloud
-            </p>
-
-            <div id="vault">
-              <DemoVault onWhatIsSimulated={() => setSheet("simulated")} />
+            <div className="hero-grid">
+              <div>
+                <h1 className="hero-title">Encrypted memory for AI agents, recalled exactly.</h1>
+                <p className="hero-sub">
+                  Your agent stores a summary. The vault seals it with{" "}
+                  <span className="nowrap">AES-256-GCM</span>. One call brings
+                  it back — for the tenant that stored it, and no one else.
+                </p>
+                <div className="cta-row">
+                  <button type="button" className="btn btn-seal btn-lg" onClick={() => openSignup("free")}>
+                    Start free
+                  </button>
+                </div>
+                <p className="hero-note">
+                  <span className="tick">✓</span> Free tier · no card · 2-minute setup
+                  <a className="link-quiet" href="#code">See the code →</a>
+                </p>
+                <div className="hero-thread" aria-hidden="true">
+                  <span className="thread-bead" />
+                </div>
+              </div>
+              <div className="hero-visual" aria-label="A sealed memory">
+                <div className="hero-card-back" aria-hidden="true" />
+                <div className="hero-card">
+                  <p className="hero-card-head">
+                    <span className="seal-dot" aria-hidden="true" /> Sealed · AES-256-GCM
+                  </p>
+                  <p className="hero-card-quote">“Prefers Farsi docs.”</p>
+                  <div className="hero-card-meta">
+                    <span>
+                      session_token <b>ses_9f2c…e71a</b>
+                    </span>
+                    <span>
+                      stage <b>onboarding</b> · tenant <b>acme</b>
+                    </span>
+                    <span>
+                      prompt cost <b>≈ 5 tokens</b> on recall
+                    </span>
+                  </div>
+                  <PackedBar plainBytes={19} />
+                  <div className="hero-card-foot">
+                    <span>Stored, sealed, recallable.</span>
+                    <strong>201 · stored</strong>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="proof">
@@ -1280,11 +1580,36 @@ function Landing() {
           </div>
         </section>
 
+        <ActivityFeed items={feed} now={now} />
+
+        {/* ---------------- demo: the vault, live ---------------- */}
+        <section className="section demo-section" id="vault">
+          <div className="wrap">
+            <h2 className="reveal">The vault, live in your browser.</h2>
+            <p className="section-lead reveal">
+              Type a memory. Watch it seal. Recall it — and try to steal it from another tenant.
+              Nothing leaves this page.
+            </p>
+            <DemoVault onWhatIsSimulated={() => setSheet("simulated")} onDemoEvent={pushFeed} />
+          </div>
+        </section>
+
+        {/* ---------------- workflow: Store → Recall → Audit ---------------- */}
+        <section className="section" id="workflow">
+          <div className="wrap">
+            <h2 className="reveal">Store. Recall. Audit. In that order.</h2>
+            <p className="section-lead reveal">
+              The whole product is three moves. Each one is one call, one row, one line in the trail.
+            </p>
+            <WorkflowSteps />
+          </div>
+        </section>
+
         {/* ---------------- architecture: the pinned story ---------------- */}
         <section className="section" id="architecture">
           <div className="wrap">
-            <h2>Between your agent and Postgres, five things happen.</h2>
-            <p className="section-lead">
+            <h2 className="reveal">Between your agent and Postgres, five things happen.</h2>
+            <p className="section-lead reveal">
               Nothing else sits in the path. No vector database, no graph database, no cache to
               keep in sync — one API, one database, one trail.
             </p>
@@ -1312,10 +1637,11 @@ function Landing() {
         {/* ---------------- security: six-tile bento ---------------- */}
         <section className="section" id="security">
           <div className="wrap">
-            <h2>Don&apos;t take our word for it. Read the trail.</h2>
-            <p className="section-lead">
+            <h2 className="reveal">Don&apos;t take our word for it. Read the trail.</h2>
+            <p className="section-lead reveal">
               Every claim below is a figure you can check — in the demo, in the code, in the audit log.
             </p>
+            <SecurityFlow />
             <div className="bento">
               <div className="tile tile-wide">
                 <h3>AES-256-GCM seals it</h3>
@@ -1366,8 +1692,8 @@ function Landing() {
         {/* ---------------- code ---------------- */}
         <section className="section" id="code">
           <div className="wrap">
-            <h2>Eleven lines, then it works.</h2>
-            <p className="section-lead">The Python client is a thin wrapper over the versioned REST API. Same calls from any language that can do HTTP.</p>
+            <h2 className="reveal">Eleven lines, then it works.</h2>
+            <p className="section-lead reveal">The Python client is a thin wrapper over the versioned REST API. Same calls from any language that can do HTTP.</p>
             <div className="code-grid">
               <div>
                 <CodeBlock />
@@ -1399,8 +1725,8 @@ function Landing() {
         {/* ---------------- pricing ---------------- */}
         <section className="section" id="pricing">
           <div className="wrap">
-            <h2>Three plans. The encryption is the same on all of them.</h2>
-            <p className="section-lead">
+            <h2 className="reveal">Three plans. The encryption is the same on all of them.</h2>
+            <p className="section-lead reveal">
               {stripeEnabled
                 ? "Card checkout is live. Create a tenant and pay with Stripe."
                 : "Self-serve Free works now. Paid card checkout activates after Stripe keys are set on the server."}
@@ -1434,7 +1760,7 @@ function Landing() {
                     </ul>
                     <button
                       type="button"
-                      className="btn btn-dark plan-cta"
+                      className={`btn ${plan.id === "starter" ? "btn-seal" : "btn-line"} plan-cta`}
                       onClick={(event) => {
                         event.stopPropagation();
                         openSignup(plan.id);
@@ -1450,6 +1776,14 @@ function Landing() {
               <button type="button" className="btn btn-line" onClick={() => setSheet("compare")}>
                 Compare all features
               </button>
+            </div>
+
+            <div className="integrations" style={{ marginTop: "72px" }}>
+              <h3 className="faq-title reveal">Works with your stack.</h3>
+              <p className="section-lead reveal" style={{ marginTop: "8px" }}>
+                No new platform to adopt — MemoryBridge slots into the tools you already run.
+              </p>
+              <IntegrationsBand />
             </div>
 
             <div className="faq" id="faq">
@@ -1470,6 +1804,14 @@ function Landing() {
                 <summary>Do you train models on my data?</summary>
                 <p>No. MemoryBridge stores encrypted records and serves them back to your agents. It does not train models on your data.</p>
               </details>
+              <details className="faq-item">
+                <summary>What does the Free tier actually include?</summary>
+                <p>1,000 operations a month, 100 encrypted memories, one tenant — with the same AES-256-GCM encryption, tenant isolation and append-only audit as the paid plans. No card required.</p>
+              </details>
+              <details className="faq-item">
+                <summary>Why is Starter $49 a month?</summary>
+                <p>It covers 50,000 operations and 10,000 memories a month, with Stripe checkout. Over your quota the API answers 402 with an upgrade hint — never a surprise bill. If Free covers you, stay on Free.</p>
+              </details>
             </div>
           </div>
         </section>
@@ -1483,8 +1825,8 @@ function Landing() {
               <button type="button" className="btn btn-seal btn-lg" onClick={() => openSignup("growth")}>
                 Create tenant
               </button>
-              <a className="btn btn-ghost btn-lg" href={REPO_URL}>
-                View repository
+              <a className="link-quiet" href={REPO_URL}>
+                View repository →
               </a>
             </div>
           </div>
@@ -1537,9 +1879,12 @@ function Landing() {
             <span>BSL 1.1 — own production use free; hosted service for third parties needs a separate agreement.</span>
           </div>
           <p className="footer-credits">
-            Type: IBM Plex Sans and IBM Plex Mono, SIL Open Font License 1.1. Motion: two spring
-            tokens (Material 3 Expressive idea, MIT sources: Motion, Lenis). Vault drawn in SVG;
-            the 3D-vault idea is three.js / React Three Fiber (MIT).
+            Type: Fraunces (display serif) and IBM Plex Sans + IBM Plex Mono, SIL Open Font
+            License 1.1. Motion: two spring tokens (Material 3 Expressive idea, MIT sources:
+            Motion, Lenis). Raised buttons: MUI elevation / uiverse 3D-button pattern (MIT),
+            built by hand in CSS. The memory thread runs through the page — hero, demo,
+            workflow, architecture, security. Vault drawn in SVG; the 3D-vault idea is
+            three.js / React Three Fiber (MIT).
           </p>
         </div>
       </footer>
