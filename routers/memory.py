@@ -51,14 +51,34 @@ def get_user(db: Session, tenant_id: str, user_token: str) -> User:
             db.flush()
         return candidate
     except IntegrityError:
-        return (
+        # The token hash already exists. If it now exists under this tenant,
+        # a concurrent insert won the race — return that row, as before.
+        existing = (
             db.query(User)
             .filter(
                 User.tenant_id == tenant_id,
                 User.user_token_hash == token_hash,
             )
-            .one()
+            .first()
         )
+        if existing is not None:
+            return existing
+        # Otherwise the hash exists only under a DIFFERENT tenant: the
+        # caller is presenting another tenant's user_token. Return the same
+        # generic 404 as a missing session, so the response does not reveal
+        # whether the token exists elsewhere (previously .one() above
+        # raised NoResultFound here, surfacing as a 500).
+        if (
+            db.query(User)
+            .filter(User.user_token_hash == token_hash)
+            .first()
+            is not None
+        ):
+            raise HTTPException(
+                status_code=404, detail="Memory session not found"
+            ) from None
+        # No row with this hash anywhere: a genuinely unexpected conflict.
+        raise
 
 
 def get_memory(db: Session, tenant_id: str, user: User, session_token: str) -> MemoryRecord:

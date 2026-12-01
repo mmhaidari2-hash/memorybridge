@@ -122,6 +122,14 @@ class MemoryBridgeClient:
         resp.raise_for_status()
         return resp.json()
 
+class MemoryBridgeAdminClient:
+    """Admin client — tenant and key management (X-MemoryBridge-Admin-Key).
+
+    Separate from MemoryBridgeClient on purpose: the service client takes
+    ``service_api_key`` and the admin client takes ``admin_api_key``, so
+    one class can no longer shadow the other's constructor.
+    """
+
     def __init__(self, base_url: str, admin_api_key: str, timeout: int = 10):
         if not admin_api_key:
             raise ValueError("admin_api_key is required")

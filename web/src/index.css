@@ -847,6 +847,11 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
   .dash-metric:nth-child(n+3) { border-top: 1px solid var(--line); }
   .dash-bottom { grid-template-columns: minmax(0, 1fr); }
   .glass-panel { padding: 20px; }
+  /* Dashboard banner: the Exit Preview button is ~330px wide with its label
+     on one line (nowrap + flex-shrink: 0), so on phones it sticks out of the
+     amber card's right edge. On small screens it goes full-width under the
+     text and its label wraps to two lines. Desktop untouched. */
+  .sample-badge-row .btn { flex: 1 1 100%; white-space: normal; text-align: center; line-height: 1.4; }
   .audit-table-wrap { overflow-x: auto; }
   .audit-table { min-width: 560px; }
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
