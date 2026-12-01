@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections import defaultdict
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Tuple
 
 
 def _pool_gauge_lines() -> List[str]:
@@ -60,11 +60,33 @@ class MetricsRegistry:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._counters: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], float] = defaultdict(float)
+        # Live gauges: name -> (callable returning the value, HELP text).
+        # Callables are read at render time, so a gauge always reports the
+        # current value without a write on every state change.
+        self._gauges: Dict[str, Tuple[Callable[[], float], str]] = {}
 
     def incr(self, name: str, amount: float = 1.0, **labels: str) -> None:
         key = (name, tuple(sorted(labels.items())))
         with self._lock:
             self._counters[key] += amount
+
+    def register_gauge(self, name: str, fn: Callable[[], float], help_text: str) -> None:
+        """Register a live gauge, read at render time. Re-registering the
+        same name replaces the reader (safe across module reloads)."""
+        with self._lock:
+            self._gauges[name] = (fn, help_text)
+
+    def reset(self) -> None:
+        """Clear all counters (test/support use, mirroring
+        ``rate_limiter.reset()``).
+
+        Gauge registrations are kept: they are readers, not accumulated
+        state. A test that deliberately creates counted audit losses
+        calls this to restore the shared, process-global registry, so a
+        later test can still assert its own scenario stays silent.
+        """
+        with self._lock:
+            self._counters.clear()
 
     def render_prometheus(self) -> str:
         lines = [
@@ -75,7 +97,7 @@ class MetricsRegistry:
             items = sorted(self._counters.items(), key=lambda item: (item[0][0], item[0][1]))
             if any(name == "memorybridge_audit_write_failures_total" for (name, _), _ in items):
                 lines.append(
-                    "# HELP memorybridge_audit_write_failures_total Audit rows permanently lost after retries (or dropped because the audit queue was full)."
+                    "# HELP memorybridge_audit_write_failures_total Audit rows permanently lost after retries (queue full, retry exhausted, or still queued when the shutdown drain timed out)."
                 )
                 lines.append("# TYPE memorybridge_audit_write_failures_total counter")
             for (name, label_items), value in items:
@@ -84,6 +106,16 @@ class MetricsRegistry:
                     lines.append(f"{name}{{{label_str}}} {value}")
                 else:
                     lines.append(f"{name} {value}")
+        with self._lock:
+            gauges = sorted(self._gauges.items())
+        for name, (fn, help_text) in gauges:
+            try:
+                value = fn()
+            except Exception:
+                continue
+            lines.append(f"# HELP {name} {help_text}")
+            lines.append(f"# TYPE {name} gauge")
+            lines.append(f"{name} {value}")
         lines.extend(_pool_gauge_lines())
         lines.append("")
         return "\n".join(lines)

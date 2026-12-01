@@ -1,9 +1,11 @@
 import hmac
+import logging
 from typing import Optional
 
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.audit import record_audit
 from app.auth_context import AuthContext
 from app.config import (
     api_key_prefix,
@@ -17,6 +19,70 @@ from app.models import ServiceApiKey, Tenant, utc_now
 from app.rate_limit import rate_limiter
 from app.bootstrap import ensure_default_tenant
 
+# Security-event log for auth failures that cannot be audited (see
+# _audit_or_log_auth_failure). Never carries a full key — at most the
+# non-secret key prefix.
+security_logger = logging.getLogger("memorybridge.security")
+
+
+def _audit_or_log_auth_failure(
+    db: Session,
+    *,
+    tenant_id: Optional[str],
+    key_prefix: Optional[str],
+    key_id: Optional[str] = None,
+    request: Optional[Request] = None,
+    reason: str,
+) -> None:
+    """Record a failed authentication attempt (F1a).
+
+    Audited when — and only when — the presented key resolves to a tenant
+    whose row exists: ``auth.verify_failed`` / ``failed``, actor
+    ``service_key``, actor_id the key prefix only (NEVER the full key or
+    the presented token). ``AuditEvent.tenant_id`` is NOT NULL with a
+    foreign key, so a failure with no identifiable tenant (unknown /
+    garbage key, missing key, or a key whose tenant row is gone) must NOT
+    be given a fabricated tenant_id: attributing an attacker's guess to
+    an innocent tenant would corrupt that tenant's trail, and the insert
+    would fail the FK on PostgreSQL. Those cases are logged to the
+    security logger instead (prefix only), which is the honest
+    limitation: the audit trail covers identifiable-tenant abuse, the
+    security log covers the rest. This helper never raises: an audit
+    failure must not turn a 401/403 into a 500.
+    """
+    request_id = None
+    if request is not None:
+        request_id = request.headers.get("X-Request-ID")
+    if tenant_id is not None:
+        tenant_exists = (
+            db.query(Tenant).filter(Tenant.id == tenant_id).first() is not None
+        )
+        if tenant_exists:
+            try:
+                record_audit(
+                    tenant_id=tenant_id,
+                    actor_type="service_key",
+                    actor_id=key_prefix,
+                    action="auth.verify_failed",
+                    outcome="failed",
+                    resource_type="service_api_key",
+                    resource_id=key_id,
+                    request_id=request_id,
+                )
+            except Exception:
+                security_logger.exception(
+                    "auth_verify_failed_audit_error reason=%s key_prefix=%s",
+                    reason,
+                    key_prefix,
+                )
+            return
+    security_logger.warning(
+        "auth_verify_failed reason=%s key_prefix=%s request_id=%s",
+        reason,
+        key_prefix,
+        request_id,
+    )
+
 
 def _compare_hash(supplied_hash: str, expected_hash: str) -> bool:
     return hmac.compare_digest(supplied_hash, expected_hash)
@@ -28,6 +94,9 @@ def verify_service_api_key(
     db: Session = Depends(get_db),
 ) -> AuthContext:
     if not x_memorybridge_key:
+        _audit_or_log_auth_failure(
+            db, tenant_id=None, key_prefix=None, request=request, reason="missing_key"
+        )
         raise HTTPException(status_code=401, detail="Missing service API key")
 
     settings = get_settings()
@@ -48,13 +117,43 @@ def verify_service_api_key(
         if not verify_service_api_key_hash(
             x_memorybridge_key, db_key.key_hash, db_key.key_hash_version
         ):
+            # F1a: the row exists, so the tenant is identifiable — audit
+            # the attempt (prefix only, never the presented key).
+            _audit_or_log_auth_failure(
+                db,
+                tenant_id=db_key.tenant_id,
+                key_prefix=db_key.key_prefix,
+                key_id=db_key.id,
+                request=request,
+                reason="hash_mismatch",
+            )
             raise HTTPException(status_code=401, detail="Invalid service API key")
         supplied_hash = v2_hash if db_key.key_hash_version == 2 else v1_hash
         if db_key.status != "active":
+            # F1a: revoked/suspended key whose row (and tenant) exist.
+            _audit_or_log_auth_failure(
+                db,
+                tenant_id=db_key.tenant_id,
+                key_prefix=db_key.key_prefix,
+                key_id=db_key.id,
+                request=request,
+                reason="key_not_active",
+            )
             raise HTTPException(status_code=401, detail="Invalid service API key")
 
         tenant = db.query(Tenant).filter(Tenant.id == db_key.tenant_id).first()
         if tenant is None or tenant.status != "active":
+            # F1a: tenant known from the key row when the row exists;
+            # when it does not, _audit_or_log_auth_failure logs instead
+            # of fabricating a tenant_id (FK on audit_events).
+            _audit_or_log_auth_failure(
+                db,
+                tenant_id=db_key.tenant_id,
+                key_prefix=db_key.key_prefix,
+                key_id=db_key.id,
+                request=request,
+                reason="tenant_missing" if tenant is None else "tenant_not_active",
+            )
             raise HTTPException(status_code=403, detail="Tenant is not active")
 
         rate_limiter.check(supplied_hash)
@@ -82,10 +181,28 @@ def verify_service_api_key(
         for expected in settings.env_service_key_hashes
     )
     if not env_valid:
+        # F1a: unknown/garbage key — no tenant can be identified, so
+        # there is nothing honest to audit against; log (prefix only).
+        _audit_or_log_auth_failure(
+            db,
+            tenant_id=None,
+            key_prefix=api_key_prefix(x_memorybridge_key),
+            request=request,
+            reason="unknown_key",
+        )
         raise HTTPException(status_code=401, detail="Invalid service API key")
 
     tenant = ensure_default_tenant(db)
     if tenant.status != "active":
+        # F1a: the presented key matched an env key, so the default
+        # tenant is identifiable — audit the failure.
+        _audit_or_log_auth_failure(
+            db,
+            tenant_id=tenant.id,
+            key_prefix=api_key_prefix(x_memorybridge_key),
+            request=request,
+            reason="tenant_not_active",
+        )
         raise HTTPException(status_code=403, detail="Tenant is not active")
 
     rate_limiter.check(supplied_hash)

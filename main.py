@@ -42,6 +42,15 @@ async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
     yield
+    # --- FIX PR-2 (audit piece, Q2b) ---
+    # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
+    # to kill the daemon worker mid-write and lose ~180 rows uncounted.
+    # shutdown_audit() joins the (non-daemon) worker within a bounded
+    # timeout and counts + logs anything still queued past it.
+    from app.audit import shutdown_audit
+
+    shutdown_audit()
+    # --- end FIX PR-2 (audit piece, Q2b) ---
 
 
 app = FastAPI(
