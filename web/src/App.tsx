@@ -808,6 +808,7 @@ function InfoPage({ page }: { page: InfoPageId }) {
   const meta = titles[page];
   return (
     <div className="site">
+      <div className="sticky-header-wrapper">
       <header className="nav is-scrolled">
         <a className="brand" href="#/">
           <BrandMark />
@@ -824,6 +825,7 @@ function InfoPage({ page }: { page: InfoPageId }) {
           </a>
         </div>
       </header>
+      </div>
       <main className="section info-page">
         <div className="wrap" style={{ maxWidth: 760 }}>
           <p className="kicker">{meta.kicker}</p>
@@ -935,9 +937,8 @@ function InfoPage({ page }: { page: InfoPageId }) {
               <InfoSection title="1. Current posture">
                 <p>
                   AES-256-GCM + AAD on every record; v2 service keys are peppered
-                  HMAC-SHA256 (v1 plain SHA-256 keys still verify); per-tenant logical and
-                  cryptographic isolation; tamper-evident audit logs; 120 requests per 60
-                  seconds per tenant.
+                  HMAC-SHA256; per-tenant logical and cryptographic isolation;
+                  tamper-evident audit logs; 120 requests per 60 seconds per tenant.
                 </p>
               </InfoSection>
               <InfoSection title="2. What we are not">
@@ -1187,6 +1188,7 @@ function Landing() {
       <div className="bg-glow glow-a" aria-hidden="true" />
       <div className="bg-glow glow-b" aria-hidden="true" />
 
+      <div className="sticky-header-wrapper">
       <header className={`nav${scrolled ? " is-scrolled" : ""}`}>
         <a className="brand" href="#top">
           <BrandMark />
@@ -1211,6 +1213,7 @@ function Landing() {
           </button>
         </div>
       </header>
+      </div>
 
       <main>
         {/* ---------------- hero (mockup p1) ---------------- */}
@@ -1452,8 +1455,7 @@ function Landing() {
                 <h3>End-to-End Encryption</h3>
                 <p>
                   AES-256-GCM + AAD (<code>mb:v1:{"{tenant_id}"}:{"{user_id}"}</code>) on every
-                  record. Keys are versioned: v2 service keys are peppered HMAC-SHA256, v1 plain
-                  SHA-256 keys still verify.
+                  record. Keys are versioned with peppered HMAC-SHA256 service keys.
                 </p>
               </article>
               <article className="security-card reveal">
