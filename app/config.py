@@ -41,6 +41,9 @@ class Settings:
     admin_api_key_hash: str | None
     token_hash_pepper: bytes
     rate_limit: RateLimitSettings
+    # S3: failed-auth bucket (checked before any key hashing/lookup).
+    # Env-overridable so tests can use a small limit without sleeping.
+    auth_fail_rate_limit: RateLimitSettings
     default_tenant_slug: str
     max_request_bytes: int
     metrics_enabled: bool
@@ -200,6 +203,22 @@ def _parse_rate_limit() -> RateLimitSettings:
     return RateLimitSettings(requests=requests, window_seconds=window_seconds)
 
 
+def _parse_auth_fail_rate_limit() -> RateLimitSettings:
+    """S3 failed-auth bucket: ~20 failures/min per IP by default."""
+    try:
+        requests = int(os.getenv("MEMORYBRIDGE_AUTH_FAIL_LIMIT", "20"))
+        window_seconds = int(
+            os.getenv("MEMORYBRIDGE_AUTH_FAIL_WINDOW_SECONDS", "60")
+        )
+    except ValueError as exc:
+        raise RuntimeError(
+            "Auth failure rate limit settings must be integers"
+        ) from exc
+    if requests <= 0 or window_seconds <= 0:
+        raise RuntimeError("Auth failure rate limit settings must be positive")
+    return RateLimitSettings(requests=requests, window_seconds=window_seconds)
+
+
 def _parse_max_request_bytes() -> int:
     try:
         value = int(os.getenv("MAX_REQUEST_BYTES", "262144"))
@@ -265,6 +284,7 @@ def get_settings() -> Settings:
         admin_api_key_hash=_parse_admin_key(pepper),
         token_hash_pepper=pepper,
         rate_limit=_parse_rate_limit(),
+        auth_fail_rate_limit=_parse_auth_fail_rate_limit(),
         default_tenant_slug=os.getenv("DEFAULT_TENANT_SLUG", "default").strip() or "default",
         max_request_bytes=_parse_max_request_bytes(),
         metrics_enabled=os.getenv("METRICS_ENABLED", "true").strip().lower()

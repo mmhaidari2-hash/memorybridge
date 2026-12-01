@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import record_audit
 from app.auth_context import AuthContext
+from app.auth_rate_limit import auth_fail_limiter, client_ip
 from app.config import (
     api_key_prefix,
     get_settings,
@@ -93,7 +94,17 @@ def verify_service_api_key(
     x_memorybridge_key: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ) -> AuthContext:
+    # S3 (F3): failed-auth bucket, checked BEFORE any key hashing or DB
+    # lookup. Peek-only — a successful authentication never consumes
+    # the bucket. Runs inside the dependency, so it covers every route
+    # that depends on service auth (memory, billing, auth) and runs
+    # after the Q5 concurrency guard (outermost middleware) without
+    # touching it. A 429 here carries Retry-After.
+    ip = client_ip(request)
+    auth_fail_limiter.check(ip)
+
     if not x_memorybridge_key:
+        auth_fail_limiter.record(ip)
         _audit_or_log_auth_failure(
             db, tenant_id=None, key_prefix=None, request=request, reason="missing_key"
         )
@@ -119,6 +130,7 @@ def verify_service_api_key(
         ):
             # F1a: the row exists, so the tenant is identifiable — audit
             # the attempt (prefix only, never the presented key).
+            auth_fail_limiter.record(ip)
             _audit_or_log_auth_failure(
                 db,
                 tenant_id=db_key.tenant_id,
@@ -131,6 +143,7 @@ def verify_service_api_key(
         supplied_hash = v2_hash if db_key.key_hash_version == 2 else v1_hash
         if db_key.status != "active":
             # F1a: revoked/suspended key whose row (and tenant) exist.
+            auth_fail_limiter.record(ip)
             _audit_or_log_auth_failure(
                 db,
                 tenant_id=db_key.tenant_id,
@@ -146,6 +159,7 @@ def verify_service_api_key(
             # F1a: tenant known from the key row when the row exists;
             # when it does not, _audit_or_log_auth_failure logs instead
             # of fabricating a tenant_id (FK on audit_events).
+            auth_fail_limiter.record(ip)
             _audit_or_log_auth_failure(
                 db,
                 tenant_id=db_key.tenant_id,
@@ -183,6 +197,7 @@ def verify_service_api_key(
     if not env_valid:
         # F1a: unknown/garbage key — no tenant can be identified, so
         # there is nothing honest to audit against; log (prefix only).
+        auth_fail_limiter.record(ip)
         _audit_or_log_auth_failure(
             db,
             tenant_id=None,
@@ -196,6 +211,7 @@ def verify_service_api_key(
     if tenant.status != "active":
         # F1a: the presented key matched an env key, so the default
         # tenant is identifiable — audit the failure.
+        auth_fail_limiter.record(ip)
         _audit_or_log_auth_failure(
             db,
             tenant_id=tenant.id,
@@ -219,17 +235,27 @@ def verify_service_api_key(
 
 
 def verify_admin_api_key(
+    request: Request,
     x_memorybridge_admin_key: Optional[str] = Header(default=None),
 ) -> str:
     settings = get_settings()
     if settings.admin_api_key_hash is None:
         raise HTTPException(status_code=503, detail="Admin API is not configured")
 
+    # S3: the same failed-auth bucket as service keys. The admin key is
+    # a single env secret (one HMAC, no DB lookup), but unlimited
+    # guessing against it is the same class of problem, so it gets the
+    # same pre-check. The 503 above still fires first when unconfigured.
+    ip = client_ip(request)
+    auth_fail_limiter.check(ip)
+
     if not x_memorybridge_admin_key:
+        auth_fail_limiter.record(ip)
         raise HTTPException(status_code=401, detail="Missing admin API key")
 
     supplied = hash_service_api_key(x_memorybridge_admin_key)
     if not _compare_hash(supplied, settings.admin_api_key_hash):
+        auth_fail_limiter.record(ip)
         raise HTTPException(status_code=401, detail="Invalid admin API key")
 
     rate_limiter.check(f"admin:{supplied}")
