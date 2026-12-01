@@ -12,7 +12,15 @@ models, which equal the head schema, so the stamp is truthful.
 
 import sqlite3
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
+
+
+def _head_revision() -> str:
+    """Current Alembic head: repair() must stamp exactly this."""
+    cfg = Config("alembic.ini")
+    return ScriptDirectory.from_config(cfg).get_current_head()
 
 
 def _repair_on_db(db_path, monkeypatch):
@@ -45,7 +53,7 @@ def test_repair_stamps_only_a_database_it_built_from_empty(tmp_path, monkeypatch
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     finally:
         conn.close()
-    assert version == "0009_api_key_hash_version"
+    assert version == _head_revision()
 
 
 def test_repair_never_stamps_a_database_that_already_had_tables(tmp_path, monkeypatch):

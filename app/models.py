@@ -103,6 +103,16 @@ class MemoryRecord(Base):
             "session_token_hash",
             name="uq_memory_tenant_user_session",
         ),
+        # Q7 store idempotency: one row per (tenant, user, key hash).
+        # Nullable so pre-idempotency rows (and stores without a key)
+        # stay NULL; NULLs are distinct under a unique constraint on
+        # both Postgres and SQLite, so they never collide.
+        UniqueConstraint(
+            "tenant_id",
+            "user_id",
+            "idempotency_key_hash",
+            name="uq_memory_idempotency_key",
+        ),
         Index("ix_memory_tenant_user", "tenant_id", "user_id"),
     )
 
@@ -118,6 +128,10 @@ class MemoryRecord(Base):
     stage = Column(String(100), nullable=True)
     encrypted_content = Column(Text, nullable=False)
     key_version = Column(Integer, nullable=False, default=1)
+    # Q7: SHA-256 hex of the raw Idempotency-Key (raw key never stored)
+    # and SHA-256 fingerprint of stage + summary (plaintext never stored).
+    idempotency_key_hash = Column(String(64), nullable=True)
+    idempotency_fingerprint = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
