@@ -183,6 +183,14 @@ def assign_plan(
 
 
 def _get_usage(db: Session, tenant_id: str, period_key: str) -> UsageCounter:
+    """Load (creating if needed) the monthly usage row for read paths.
+
+    Concurrent first-of-month readers race on the INSERT: two requests
+    can both find no row and both try to insert. Like
+    ``_get_usage_for_update``, insert inside a savepoint and re-read on
+    conflict, so the loser returns the winner's row instead of 500ing
+    with ``UniqueViolation: uq_usage_tenant_period``.
+    """
     row = (
         db.query(UsageCounter)
         .filter(
@@ -193,11 +201,27 @@ def _get_usage(db: Session, tenant_id: str, period_key: str) -> UsageCounter:
     )
     if row:
         return row
-    row = UsageCounter(tenant_id=tenant_id, period_key=period_key, ops_count=0)
-    db.add(row)
+    candidate = UsageCounter(tenant_id=tenant_id, period_key=period_key, ops_count=0)
+    try:
+        with db.begin_nested():
+            db.add(candidate)
+            db.flush()
+    except IntegrityError:
+        # Another worker inserted the same period bucket first — return its row.
+        row = (
+            db.query(UsageCounter)
+            .filter(
+                UsageCounter.tenant_id == tenant_id,
+                UsageCounter.period_key == period_key,
+            )
+            .first()
+        )
+        if row is None:
+            raise
+        return row
     db.commit()
-    db.refresh(row)
-    return row
+    db.refresh(candidate)
+    return candidate
 
 
 def _get_usage_for_update(db: Session, tenant_id: str, period_key: str) -> UsageCounter:
