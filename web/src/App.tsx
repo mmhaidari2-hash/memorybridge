@@ -494,6 +494,11 @@ function QuickstartTabs() {
         The Python client is <a href={CLIENT_URL}>memorybridge_client.py in the repo</a> — copy it
         into your project. There is no published <code>memorybridge</code> package.
       </p>
+      <p className="code-note">
+        Retrying a store? Send an <code>Idempotency-Key</code> header with a store request; same
+        key + same payload returns the original session (no duplicate); same key + a different
+        payload returns 409.
+      </p>
     </div>
   );
 }
@@ -1916,9 +1921,10 @@ function Landing() {
               <code>X-MemoryBridge-Key: mbs_…</code>
             </li>
             <li>
-              <strong>Lost your key?</strong> There is no “forgot password”. Rotate it
-              instead: <code>POST /v1/admin/keys/{"{key_id}"}/rotate</code> revokes the
-              old key and issues a fresh v2 key.
+              <strong>Lost your key?</strong> There is no “forgot password”, and a
+              lost key cannot be recovered. Sign up again for a new tenant —
+              anything stored under the old one stays on the server, but is
+              unreachable without the key.
             </li>
           </ol>
           <div className="cta-row">

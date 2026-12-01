@@ -12,6 +12,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.concurrency import ConcurrencyLimitMiddleware
 from app.database import POOL_TIMEOUT_SECONDS, get_db
 from app.http_security import SecurityHeadersMiddleware
 from app.metrics import metrics
@@ -42,6 +43,15 @@ async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
     yield
+    # --- FIX PR-2 (audit piece, Q2b) ---
+    # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
+    # to kill the daemon worker mid-write and lose ~180 rows uncounted.
+    # shutdown_audit() joins the (non-daemon) worker within a bounded
+    # timeout and counts + logs anything still queued past it.
+    from app.audit import shutdown_audit
+
+    shutdown_audit()
+    # --- end FIX PR-2 (audit piece, Q2b) ---
 
 
 app = FastAPI(
@@ -62,6 +72,15 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "OPTIONS"],
     allow_headers=["*"],
 )
+# Q5: registered LAST so it is outermost — a rejected 503 is sent straight
+# to uvicorn without passing through the three BaseHTTPMiddlewares (each
+# hop is a task-group + rendezvous-stream round-trip; under a 500-way
+# burst those hops dominate the rejection latency — see the A/B in the
+# Q5 report). Tradeoffs of outermost: a guard 503 carries no security
+# headers, is not request-logged (it IS counted in
+# memorybridge_concurrency_rejected_total), and a CORS preflight can
+# itself 503 under saturation. Health/readiness/metrics still bypass it.
+app.add_middleware(ConcurrencyLimitMiddleware)
 
 app.include_router(auth.router, prefix="/v1")
 app.include_router(memory.router, prefix="/v1")

@@ -767,7 +767,7 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
 .sheet-head h3 { font-size: 1.2rem; }
 .sheet-x { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 10px; width: 34px; height: 34px; font-size: 1.2rem; line-height: 1; }
 .sheet-body p { color: var(--muted); font-size: 0.95rem; }
-.sheet-body code { color: var(--cyan-soft); }
+.sheet-body code { color: var(--cyan-soft); overflow-wrap: anywhere; word-break: break-word; }
 .signup-form { display: grid; gap: 14px; margin-top: 18px; }
 .signup-form label { display: grid; gap: 6px; font-weight: 600; font-size: 0.9rem; color: var(--text); }
 .signup-form input {

@@ -1,3 +1,6 @@
+import base64
+import hashlib
+import hmac
 import secrets
 from typing import Optional
 
@@ -8,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.audit import record_audit
 from app.auth_context import AuthContext
 from app.billing import enforce_and_meter
+from app.config import get_settings
 from app.database import get_db
 from app.metrics import metrics
 from app.models import MemoryRecord, User
@@ -27,6 +31,11 @@ from app.security import decrypt_text, encrypt_text, hash_token
 from app.service_auth import verify_service_api_key
 
 router = APIRouter(tags=["Memory"])
+
+# Generic 404 for every "no such memory session" case. One wording for
+# unknown tokens, foreign tokens and missing sessions alike, so the
+# response never reveals which of the three happened.
+GENERIC_NOT_FOUND = "Memory session not found"
 
 
 def get_user(db: Session, tenant_id: str, user_token: str) -> User:
@@ -75,10 +84,34 @@ def get_user(db: Session, tenant_id: str, user_token: str) -> User:
             is not None
         ):
             raise HTTPException(
-                status_code=404, detail="Memory session not found"
+                status_code=404, detail=GENERIC_NOT_FOUND
             ) from None
         # No row with this hash anywhere: a genuinely unexpected conflict.
         raise
+
+
+def get_existing_user(db: Session, tenant_id: str, user_token: str) -> User:
+    """Resolve a tenant user by token hash WITHOUT creating a row.
+
+    Read paths only (P0b, hard test round 2). A single lookup covers
+    both the unknown-token and the foreign-token case: either way there
+    is no row under (caller tenant, token hash), so both get the
+    identical generic 404 — same status, same body, same query path —
+    and neither leaves a row behind. Never reveals whether the token
+    exists under another tenant. ``store`` keeps using ``get_user``
+    (auto-create); these are the only callers.
+    """
+    user = (
+        db.query(User)
+        .filter(
+            User.tenant_id == tenant_id,
+            User.user_token_hash == hash_token(user_token),
+        )
+        .first()
+    )
+    if user is None:
+        raise HTTPException(status_code=404, detail=GENERIC_NOT_FOUND)
+    return user
 
 
 def get_memory(db: Session, tenant_id: str, user: User, session_token: str) -> MemoryRecord:
@@ -92,7 +125,7 @@ def get_memory(db: Session, tenant_id: str, user: User, session_token: str) -> M
         .first()
     )
     if not record:
-        raise HTTPException(status_code=404, detail="Memory session not found")
+        raise HTTPException(status_code=404, detail=GENERIC_NOT_FOUND)
     return record
 
 
@@ -121,6 +154,143 @@ def _audit(
     metrics.incr("memorybridge_requests_total", action=action, outcome=outcome)
 
 
+def _resolve_user_for_read(
+    db: Session,
+    auth: AuthContext,
+    request: Request,
+    *,
+    action: str,
+    user_token: str,
+) -> User:
+    """Read-path user resolution (P0b) + failed-outcome audit (F1a).
+
+    A 404 here means the caller presented an unknown or foreign token.
+    The failure is audited (outcome ``not_found``, caller tenant, no
+    token anywhere in the row) before the generic 404 propagates.
+    """
+    try:
+        return get_existing_user(db, auth.tenant_id, user_token)
+    except HTTPException:
+        _audit(db, auth, request, action=action, outcome="not_found")
+        raise
+
+
+def _resolve_memory_for_read(
+    db: Session,
+    auth: AuthContext,
+    request: Request,
+    *,
+    action: str,
+    user: User,
+    session_token: str,
+) -> MemoryRecord:
+    """Read-path session resolution + failed-outcome audit (F1a).
+
+    A 404 here means the session does not exist under this user. The
+    session id is not known (only the session token, which must never
+    be logged), so the audit row carries ``resource_id=None``.
+    """
+    try:
+        return get_memory(db, auth.tenant_id, user, session_token)
+    except HTTPException:
+        _audit(db, auth, request, action=action, outcome="not_found")
+        raise
+
+
+# --- Q7: store idempotency -------------------------------------------------
+
+
+def _idempotency_key_hash(raw_key: str) -> str:
+    """SHA-256 hex of the raw Idempotency-Key. The raw key is never stored."""
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+def _idempotency_fingerprint(*, stage: Optional[str], summary: str) -> str:
+    """SHA-256 of stage + summary (Q7).
+
+    The NUL separator keeps ("a", "bc") distinct from ("ab", "c").
+    Plaintext is never stored — only this hash, so "same payload" is
+    checkable without keeping the summary.
+    """
+    material = f"{stage or ''}\x00{summary}".encode("utf-8")
+    return hashlib.sha256(material).hexdigest()
+
+
+def _derive_idempotent_session_token(
+    *, tenant_id: str, user_id: str, key_hash: str
+) -> str:
+    """Deterministic session token for an idempotent store (Q7).
+
+    Only the session token's hash is stored, so a server-generated token
+    is unrecoverable — yet a retry must return the ORIGINAL token (the
+    realistic retry carries no client session_token; hard test round 2
+    proved exactly that case duplicates). When an Idempotency-Key is
+    present and the client supplied no session_token, the token is
+    derived as HMAC(server pepper, tenant + user + key hash): it is
+    reproducible on replay and unpredictable without the pepper (the
+    same server secret that HMACs tokens). A client-supplied
+    session_token is always honoured instead — derivation only fills
+    the gap the client left open.
+    """
+    material = hmac.new(
+        get_settings().token_hash_pepper,
+        f"mb:idem-session:v1:{tenant_id}:{user_id}:{key_hash}".encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    return "sess_" + base64.urlsafe_b64encode(material).rstrip(b"=").decode("ascii")
+
+
+def _find_idempotent_record(
+    db: Session, tenant_id: str, user_id: str, key_hash: str
+) -> Optional[MemoryRecord]:
+    return (
+        db.query(MemoryRecord)
+        .filter(
+            MemoryRecord.tenant_id == tenant_id,
+            MemoryRecord.user_id == user_id,
+            MemoryRecord.idempotency_key_hash == key_hash,
+        )
+        .first()
+    )
+
+
+def _replay_original_store(
+    db: Session,
+    auth: AuthContext,
+    request: Request,
+    *,
+    record: MemoryRecord,
+    user: User,
+    session_token: str,
+) -> MemoryResponse:
+    """Return the original store response for an idempotent replay (Q7).
+
+    The stored summary is decrypted (as in recall) so the response is
+    the original one, not a re-serialisation of the replay payload.
+    Audited as outcome ``duplicate``: one memory, one ``success`` row —
+    the replay is a distinct API operation that returned the stored
+    session, and counting it as success would make audit success rows
+    exceed stored memories.
+    """
+    try:
+        summary = decrypt_text(
+            record.encrypted_content,
+            tenant_id=auth.tenant_id,
+            user_id=user.id,
+            key_version=record.key_version,
+        )
+    except Exception:
+        db.rollback()
+        _audit(db, auth, request, action="memory.store", outcome="decrypt_error", resource_id=record.id)
+        raise HTTPException(status_code=500, detail="Unable to decrypt memory") from None
+    _audit(db, auth, request, action="memory.store", outcome="duplicate", resource_id=record.id)
+    return MemoryResponse(
+        session_token=session_token,
+        stage=record.stage,
+        summary=summary,
+    )
+
+
 @router.post("/memory/store", response_model=MemoryResponse, status_code=201)
 def store_memory(
     payload: MemoryStore,
@@ -128,10 +298,73 @@ def store_memory(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(verify_service_api_key),
 ):
+    """Store a memory.
+
+    Idempotency (Q7): send an `Idempotency-Key` header — a client-chosen
+    opaque key, e.g. a UUID (use a high-entropy value) — to make a retry
+    safe. The key is scoped per (tenant, user):
+
+    - same key + same payload returns the ORIGINAL store response:
+      the same session_token, no duplicate row, and no quota consumed
+      again. "Same payload" means the same stage + summary and the same
+      effective session token (a client-supplied session_token, or the
+      server-derived one when none was supplied);
+    - same key + a different payload returns 409;
+    - a different key stores a second memory.
+
+    Only the SHA-256 hash of the key and a SHA-256 fingerprint of
+    stage + summary are stored; the raw key and the plaintext summary
+    are never persisted. Concurrent duplicate stores collapse to one
+    row via the unique constraint on
+    (tenant_id, user_id, idempotency_key_hash).
+    """
     rate_limiter.check(f"api:{auth.tenant_id}")
+
+    idempotency_key = (request.headers.get("Idempotency-Key") or "").strip()
+    key_hash = _idempotency_key_hash(idempotency_key) if idempotency_key else None
+    fingerprint = (
+        _idempotency_fingerprint(stage=payload.stage, summary=payload.summary)
+        if idempotency_key
+        else None
+    )
+
+    user: Optional[User] = None
+    session_token: Optional[str] = None
+    if idempotency_key:
+        # Store auto-creates the user (unchanged). Resolve it before
+        # metering: the dedup lookup is scoped per (tenant, user), and a
+        # replay must not burn quota. enforce_and_meter() never commits,
+        # so if it then raises 402 the user row is rolled back with the
+        # session — no user is left behind by a failed store.
+        user = get_user(db, auth.tenant_id, payload.user_token)
+        session_token = payload.session_token or _derive_idempotent_session_token(
+            tenant_id=auth.tenant_id, user_id=user.id, key_hash=key_hash
+        )
+        existing = _find_idempotent_record(db, auth.tenant_id, user.id, key_hash)
+        if existing is not None:
+            if (
+                existing.idempotency_fingerprint == fingerprint
+                and existing.session_token_hash == hash_token(session_token)
+            ):
+                return _replay_original_store(
+                    db,
+                    auth,
+                    request,
+                    record=existing,
+                    user=user,
+                    session_token=session_token,
+                )
+            _audit(db, auth, request, action="memory.store", outcome="conflict", resource_id=existing.id)
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency key reused with a different payload",
+            ) from None
+
     enforce_and_meter(db, auth.tenant_id, creating_memory=True)
-    user = get_user(db, auth.tenant_id, payload.user_token)
-    session_token = payload.session_token or f"sess_{secrets.token_urlsafe(24)}"
+    if user is None:
+        user = get_user(db, auth.tenant_id, payload.user_token)
+    if session_token is None:
+        session_token = payload.session_token or f"sess_{secrets.token_urlsafe(24)}"
     session_hash = hash_token(session_token)
 
     encrypted, key_version = encrypt_text(
@@ -146,13 +379,31 @@ def store_memory(
         stage=payload.stage,
         encrypted_content=encrypted,
         key_version=key_version,
+        idempotency_key_hash=key_hash,
+        idempotency_fingerprint=fingerprint,
     )
     db.add(record)
     try:
         db.commit()
     except IntegrityError:
-        # Concurrent inserts racing on uq_memory_tenant_user_session.
+        # Concurrent inserts racing on uq_memory_tenant_user_session or
+        # on uq_memory_idempotency_key (Q7).
         db.rollback()
+        if key_hash is not None:
+            user = get_user(db, auth.tenant_id, payload.user_token)
+            winner = _find_idempotent_record(db, auth.tenant_id, user.id, key_hash)
+            if winner is not None and (
+                winner.idempotency_fingerprint == fingerprint
+                and winner.session_token_hash == hash_token(session_token)
+            ):
+                return _replay_original_store(
+                    db,
+                    auth,
+                    request,
+                    record=winner,
+                    user=user,
+                    session_token=session_token,
+                )
         _audit(db, auth, request, action="memory.store", outcome="conflict")
         raise HTTPException(status_code=409, detail="Memory session already exists") from None
     db.refresh(record)
@@ -175,8 +426,12 @@ def recall_memory(
 ):
     rate_limiter.check(f"api:{auth.tenant_id}")
     enforce_and_meter(db, auth.tenant_id)
-    user = get_user(db, auth.tenant_id, payload.user_token)
-    record = get_memory(db, auth.tenant_id, user, payload.session_token)
+    user = _resolve_user_for_read(
+        db, auth, request, action="memory.recall", user_token=payload.user_token
+    )
+    record = _resolve_memory_for_read(
+        db, auth, request, action="memory.recall", user=user, session_token=payload.session_token
+    )
 
     try:
         summary = decrypt_text(
@@ -212,8 +467,12 @@ def update_memory(
         raise HTTPException(status_code=400, detail="Nothing to update")
 
     enforce_and_meter(db, auth.tenant_id)
-    user = get_user(db, auth.tenant_id, payload.user_token)
-    record = get_memory(db, auth.tenant_id, user, payload.session_token)
+    user = _resolve_user_for_read(
+        db, auth, request, action="memory.update", user_token=payload.user_token
+    )
+    record = _resolve_memory_for_read(
+        db, auth, request, action="memory.update", user=user, session_token=payload.session_token
+    )
 
     if payload.summary is not None:
         encrypted, key_version = encrypt_text(
@@ -252,8 +511,12 @@ def delete_memory(
     auth: AuthContext = Depends(verify_service_api_key),
 ):
     rate_limiter.check(f"api:{auth.tenant_id}")
-    user = get_user(db, auth.tenant_id, payload.user_token)
-    record = get_memory(db, auth.tenant_id, user, payload.session_token)
+    user = _resolve_user_for_read(
+        db, auth, request, action="memory.delete", user_token=payload.user_token
+    )
+    record = _resolve_memory_for_read(
+        db, auth, request, action="memory.delete", user=user, session_token=payload.session_token
+    )
     record_id = record.id
     db.delete(record)
     db.commit()
@@ -271,7 +534,9 @@ def list_memory_sessions(
 ):
     """List session metadata only — never returns decrypted summaries."""
     rate_limiter.check(f"api:{auth.tenant_id}")
-    user = get_user(db, auth.tenant_id, payload.user_token)
+    user = _resolve_user_for_read(
+        db, auth, request, action="memory.list", user_token=payload.user_token
+    )
     base_query = db.query(MemoryRecord).filter(
         MemoryRecord.tenant_id == auth.tenant_id,
         MemoryRecord.user_id == user.id,
@@ -284,8 +549,8 @@ def list_memory_sessions(
         .all()
     )
 
-    # Persist any auto-created user row from get_user upsert.
-    db.commit()
+    # No commit: read paths create nothing (P0b) — there is no
+    # auto-created user row to persist any more.
     _audit(db, auth, request, action="memory.list", outcome="success", resource_id=user.id)
 
     return MemoryListResponse(
