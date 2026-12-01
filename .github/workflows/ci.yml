@@ -34,7 +34,7 @@ jobs:
 
       - name: Audit dependencies
         run: |
-          pip install pip-audit==2.10.1
+          pip install "setuptools>=84.1.0" pip-audit==2.10.1
           pip-audit
 
       - name: Compile Python
