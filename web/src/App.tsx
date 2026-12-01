@@ -68,7 +68,7 @@ const PLANS: Plan[] = [
     name: "Free",
     price: "$0",
     blurb: "Try it on your own project.",
-    features: ["1,000 ops / month", "100 encrypted memories", "Single tenant", "AES-256-GCM on every plan", "Append-only audit"],
+    features: ["1,000 ops / month", "100 encrypted memories", "Single tenant", "AES-256-GCM on every plan", "Append-only audit (code convention)"],
     cta: "Start free",
   },
   {
@@ -76,7 +76,7 @@ const PLANS: Plan[] = [
     name: "Starter",
     price: "$49",
     blurb: "For products with real users.",
-    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", "Automated card & invoice billing", "Everything in Free"],
+    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", "Card checkout via Stripe (coming soon)", "Everything in Free"],
     cta: "Choose Starter",
   },
   {
@@ -84,7 +84,7 @@ const PLANS: Plan[] = [
     name: "Growth",
     price: "$199",
     blurb: "For teams shipping AI to many customers.",
-    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", "Automated card & invoice billing", "Highest quotas in the range"],
+    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", "Card checkout via Stripe (coming soon)", "Highest quotas in the range"],
     cta: "Choose Growth",
   },
 ];
@@ -675,7 +675,7 @@ const DASH_NAV: Array<{ label: string; icon: string; blurb: string }> = [
   { label: "Agents", icon: "◉", blurb: "Every agent that holds a key for this tenant." },
   { label: "Memory Clusters", icon: "▤", blurb: "Isolated Postgres stores — one per tenant, never shared." },
   { label: "API Keys", icon: "⚿", blurb: "Durable, revocable, rotatable. v1 plain SHA-256, v2 peppered." },
-  { label: "Billing", icon: "▦", blurb: "Plan, usage counters and automated card & invoice billing — 402, never a surprise bill." },
+  { label: "Billing", icon: "▦", blurb: "Plan, usage counters and billing — 402, never a surprise bill." },
   { label: "Settings", icon: "⚙", blurb: "Tenant slug, suspension and key rotation." },
 ];
 
@@ -1225,7 +1225,7 @@ function Landing() {
             Sign in
           </button>
           <button type="button" className="btn btn-glow btn-sm" onClick={() => openSignup("free")}>
-            Get Started
+            Sign up free
           </button>
           <button type="button" className="nav-menu-btn" aria-label="Menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
             ☰
@@ -1244,12 +1244,12 @@ function Landing() {
               </p>
               <h1 className="hero-title">The Permanent Memory Infrastructure for AI Agents</h1>
               <p className="hero-sub">
-                Your agents never forget. Encrypted, searchable, and fully auditable memory with
-                AES-256—built for scale, deployable self-hosted or cloud-managed.
+                Your agents never forget. Encrypted, exact-recall memory with AES-256 — every
+                operation logged to an audit trail. Built for scale, deployable self-hosted or cloud-managed.
               </p>
               <div className="cta-row">
                 <button type="button" className="btn btn-glow btn-lg" onClick={() => openSignup("free")}>
-                  Get Started (v0.4)
+                  Sign up free
                 </button>
                 <a className="btn btn-glass btn-lg" href="#docs">
                   Explore Docs
@@ -1303,8 +1303,8 @@ function Landing() {
               </article>
               <article className="feature-card reveal">
                 <span className="feature-icon"><IconAudit /></span>
-                <h3>Immutable Audit Logs</h3>
-                <p>Every read, write and retrieval recorded — append-only by design. A vanished memory is still accounted for in the trail.</p>
+                <h3>Append-only Audit Trail</h3>
+                <p>Every read, write and retrieval recorded — append-only by code convention, not a database constraint. A vanished memory is still accounted for in the trail.</p>
               </article>
             </div>
           </div>
@@ -1339,7 +1339,6 @@ function Landing() {
             <div className="deploy-chips reveal" role="list" aria-label="Deployment options">
               <span className="deploy-chip is-on" role="listitem">☁ Cloud-Managed</span>
               <span className="deploy-chip" role="listitem">⬢ Self-Hosted (Docker / Railway)</span>
-              <span className="deploy-chip" role="listitem">▣ Enterprise VPC</span>
             </div>
             <p className="section-lead reveal">
               {stripeEnabled
@@ -1495,7 +1494,7 @@ function Landing() {
               <article className="security-card reveal">
                 <h3>Network Security</h3>
                 <p>
-                  Cloud-managed on Railway, self-hosted with Docker, or Enterprise VPC. Rate
+                  Cloud-managed on Railway or self-hosted with Docker. Rate
                   limit 120 requests per 60 seconds per tenant (429 + Retry-After); over your
                   plan&apos;s quota the answer is 402, not a surprise bill.
                 </p>
@@ -1877,14 +1876,14 @@ function Landing() {
                 <tr className="group-row"><td colSpan={4}>Security — on every plan</td></tr>
                 <tr><td>AES-256-GCM encryption</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Tenant isolation</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
-                <tr><td>Append-only audit</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Append-only audit (code convention)</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Revocable + rotatable API keys</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr className="group-row"><td colSpan={4}>API &amp; operations</td></tr>
                 <tr><td>Versioned REST API + Python client</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Usage metering + HTTP 402 limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Prometheus metrics + rate limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Self-hosting (Docker + Postgres)</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
-                <tr><td>Automated card &amp; invoice billing</td><td>—</td><td className="yes">✓</td><td className="yes">✓</td></tr>
+                <tr><td>Card checkout via Stripe (coming soon)</td><td>—</td><td>Soon</td><td>Soon</td></tr>
               </tbody>
             </table>
           </div>
