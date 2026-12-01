@@ -32,6 +32,11 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Audit dependencies
+        run: |
+          pip install "setuptools>=84.1.0" pip-audit==2.10.1
+          pip-audit
+
       - name: Compile Python
         run: python -m compileall app routers main.py memorybridge_client.py
 

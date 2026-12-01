@@ -24,6 +24,7 @@ os.environ["RATE_LIMIT_WINDOW_SECONDS"] = "60"
 
 from app.config import clear_settings_cache
 from app.database import Base, get_db, set_session_factory
+from app.auth_rate_limit import auth_fail_limiter
 from app.rate_limit import rate_limiter
 from main import app
 
@@ -57,6 +58,7 @@ def api_client():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     rate_limiter.reset()
+    auth_fail_limiter.reset()
     clear_settings_cache()
     app.dependency_overrides[get_db] = override_get_db
     return client
