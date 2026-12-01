@@ -297,12 +297,25 @@ export default function HeroScene() {
     // Round 12: plane aspect EXACTLY matches the 2048×360 texture aspect
     // (4.4 × 360/2048 = 0.7734) — scaleX(1): the wordmark maps 1:1 with
     // zero horizontal stretch.
+    // Round 14 — ROOT CAUSE of the stretch the owner still saw: the 1:1
+    // mapping above is UV stretch, but the stretch in the render is
+    // PERSPECTIVE. The plane lay almost flat (rotation.x = -PI/2 + 0.3,
+    // ~17° above horizontal) while the camera looks almost horizontally
+    // (y 1.15, lookAt y 0.3, dist ~12 → ~4° below horizontal), so the
+    // text-height axis pointed mostly AWAY from the camera: foreshortening
+    // compressed letter height to ~sin(21°) ≈ 0.36 of true size while the
+    // width stayed ~100%, i.e. letters ~2.8× too wide. Fix: lean the
+    // label UP to face the camera (rotation.x = -0.47 rad, ~27° off
+    // vertical): the height axis now makes ~67° with the view direction,
+    // sin ≈ 0.92, so letters read ~1.09× wide — normal proportions.
+    // Re-centred so the bottom edge rests on the deck apex like a leaning
+    // sign (bottom edge ≈ y 1.05, z 0.30, deck top ≈ y 1.08 at x -0.15).
     const deckLabel = new THREE.Mesh(
       new THREE.PlaneGeometry(4.4, (4.4 * 360) / 2048),
       new THREE.MeshBasicMaterial({ map: textTex, transparent: true, opacity: 0.98, depthWrite: false, side: THREE.DoubleSide }),
     );
-    deckLabel.position.set(-0.15, 1.32, 0);
-    deckLabel.rotation.set(-Math.PI / 2 + 0.3, 0, -0.06);
+    deckLabel.position.set(-0.15, 1.39, 0.13);
+    deckLabel.rotation.set(-0.47, 0, -0.06);
     deckLabel.renderOrder = 3;
     bridge.add(deckLabel);
     // plinth grounding the bridge's agent-side end (it floated in round 8)

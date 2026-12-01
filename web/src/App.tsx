@@ -656,7 +656,7 @@ const DASH_NAV: Array<{ label: string; icon: string; blurb: string }> = [
   { label: "Agents", icon: "◉", blurb: "Every agent that holds a key for this tenant." },
   { label: "Memory Clusters", icon: "▤", blurb: "Isolated Postgres stores — one per tenant, never shared." },
   { label: "API Keys", icon: "⚿", blurb: "Durable, revocable, rotatable. v1 plain SHA-256, v2 peppered." },
-  { label: "Billing", icon: "▦", blurb: "Plan, usage counters and Automated card & invoice billing — 402, never a surprise bill." },
+  { label: "Billing", icon: "▦", blurb: "Plan, usage counters and automated card & invoice billing — 402, never a surprise bill." },
   { label: "Settings", icon: "⚙", blurb: "Tenant slug, suspension and key rotation." },
 ];
 
