@@ -1759,7 +1759,7 @@ function Landing() {
                 <BrandMark />
                 MemoryBridge
               </a>
-              <p>Encrypted memory persistence for AI companies — tenant-isolated, auditable, metered.</p>
+              <p>Encrypted memory persistence for AI companies — tenant-isolated, audit-logged, metered.</p>
             </div>
             <div className="footer-col">
               <h4>Product</h4>
