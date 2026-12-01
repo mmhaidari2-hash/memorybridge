@@ -806,7 +806,7 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
 /* ---------------- responsive ---------------- */
 @media (max-width: 960px) {
   /* Impeccable/Hallmark audit fix: below 960px the full nav row
-     (brand + 6 links + Sign in + Get Started) is ~850px wide and overflows
+     (brand + 6 links + Sign in + Sign up free) is ~850px wide and overflows
      the viewport by 62px at 768px. Collapse the links into the burger menu
      here instead of at 640px; the menu button + dropdown already exist. */
   .nav-links {
@@ -836,7 +836,7 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
   .section { padding: 64px 0; }
   .nav { margin: 8px 8px 0; padding: 8px 12px; }
   /* nav-links / burger rules live in the 960px block now; only the
-     Get Started button hides here (Sign in stays visible on mobile). */
+     Sign up free button hides here (Sign in stays visible on mobile). */
   .nav .btn-glow.btn-sm { display: none; }
   .feature-grid { grid-template-columns: minmax(0, 1fr); }
   .hero-visual { min-height: 320px; }

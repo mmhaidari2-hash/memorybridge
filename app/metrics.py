@@ -4,7 +4,56 @@ from __future__ import annotations
 
 import threading
 from collections import defaultdict
-from typing import Dict, Tuple
+from typing import Dict, List, Tuple
+
+
+def _pool_gauge_lines() -> List[str]:
+    """SQLAlchemy pool status gauges (Q4, hard test 1 Dec 2026).
+
+    Pool saturation was invisible from outside until the service collapsed
+    (``/metrics`` had only request counters). These gauges expose the live
+    pool state so saturation is observable before it becomes errors.
+
+    Only emitted when the active engine's pool exposes them — a QueuePool
+    (PostgreSQL, and file-backed SQLite) does; the StaticPool /
+    SingletonThreadPool used by the in-memory SQLite test engine does not,
+    so tests simply see no pool gauges. A missing/unreadable engine also
+    yields no lines rather than breaking ``/metrics``.
+    """
+    try:
+        from app.database import engine
+    except Exception:
+        return []
+    pool = engine.pool
+    readings = []
+    for attr, gauge in (
+        ("size", "memorybridge_db_pool_size"),
+        ("checkedin", "memorybridge_db_pool_checked_in"),
+        ("checkedout", "memorybridge_db_pool_checked_out"),
+        ("overflow", "memorybridge_db_pool_overflow"),
+    ):
+        method = getattr(pool, attr, None)
+        if not callable(method):
+            continue
+        try:
+            value = method()
+        except Exception:
+            continue
+        if attr == "overflow":
+            # QueuePool.overflow() is signed: checked_out - size, so it is
+            # negative while the pool has spare capacity. The gauge reports
+            # overflow connections actually in use (0 when idle), which is
+            # the number an alert should fire on.
+            value = max(0, value)
+        readings.append((gauge, value))
+    if not readings:
+        return []
+    lines = []
+    for gauge, value in readings:
+        lines.append(f"# HELP {gauge} SQLAlchemy connection pool status.")
+        lines.append(f"# TYPE {gauge} gauge")
+        lines.append(f"{gauge} {value}")
+    return lines
 
 
 class MetricsRegistry:
@@ -24,12 +73,18 @@ class MetricsRegistry:
         ]
         with self._lock:
             items = sorted(self._counters.items(), key=lambda item: (item[0][0], item[0][1]))
+            if any(name == "memorybridge_audit_write_failures_total" for (name, _), _ in items):
+                lines.append(
+                    "# HELP memorybridge_audit_write_failures_total Audit rows permanently lost after retries (or dropped because the audit queue was full)."
+                )
+                lines.append("# TYPE memorybridge_audit_write_failures_total counter")
             for (name, label_items), value in items:
                 if label_items:
                     label_str = ",".join(f'{k}="{v}"' for k, v in label_items)
                     lines.append(f"{name}{{{label_str}}} {value}")
                 else:
                     lines.append(f"{name} {value}")
+        lines.extend(_pool_gauge_lines())
         lines.append("")
         return "\n".join(lines)
 

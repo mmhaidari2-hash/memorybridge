@@ -3,15 +3,16 @@ from contextlib import asynccontextmanager
 import logging
 import threading
 
-from fastapi import Depends, FastAPI, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db
+from app.database import POOL_TIMEOUT_SECONDS, get_db
 from app.http_security import SecurityHeadersMiddleware
 from app.metrics import metrics
 from app.observability import RequestLoggingMiddleware
@@ -71,6 +72,24 @@ app.include_router(admin.router, prefix="/v1")
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.exception_handler(PoolTimeoutError)
+def pool_timeout_handler(_request: Request, _exc: PoolTimeoutError):
+    # Q3 (hard test 1 Dec 2026): fail fast instead of fail slow. A pool
+    # checkout that times out used to burn the full pool_timeout (30s) and
+    # surface as an unhandled 500 — under load, up to three such waits
+    # stacked into a ~94s p99. With pool_timeout=3s (Q1) the wait is short,
+    # and the client gets an explicit, retryable 503 with Retry-After
+    # instead of a 500. Only pool-checkout timeouts are translated here;
+    # other DB errors still surface as before.
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": str(POOL_TIMEOUT_SECONDS)},
+        content={
+            "detail": "Service temporarily overloaded; please retry shortly."
+        },
+    )
 
 
 @app.get("/ready")
