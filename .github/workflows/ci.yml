@@ -1,11 +1,13 @@
 name: CI
 
+
 on:
   push:
     branches:
       - main
       - v0.2-secure-foundation
   pull_request:
+
 
 jobs:
   test:
@@ -20,23 +22,34 @@ jobs:
       RATE_LIMIT_REQUESTS: "1000"
       RATE_LIMIT_WINDOW_SECONDS: "60"
 
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
+
       - name: Install dependencies
         run: pip install -r requirements.txt
+
+      - name: Audit dependencies
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit
+
 
       - name: Compile Python
         run: python -m compileall app routers main.py memorybridge_client.py
 
+
       - name: Run tests
         run: pytest -q
+
 
   web:
     runs-on: ubuntu-latest
@@ -62,4 +75,3 @@ jobs:
           test -f web/dist/index.html
           test -d web/dist/assets
           test -f web/dist/favicon.svg
-          ls -la web/dist web/dist/assets
