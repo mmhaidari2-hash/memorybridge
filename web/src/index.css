@@ -812,6 +812,14 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
 .key-copy-row { display: flex; gap: 8px; align-items: stretch; }
 .key-copy-row input { flex: 1 1 auto; min-width: 0; width: auto; }
 .key-copy-row .mini-btn { flex: 0 0 auto; align-self: center; white-space: nowrap; }
+/* B6 key recovery (O-4 (a)): the recovery-codes block on the signup
+   result and on the recovery sheet. Reuses .key-copy-row / .mini-btn. */
+.recovery-codes { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(2, 6, 23, 0.45); }
+.recovery-codes-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-weight: 600; font-size: 0.9rem; }
+.recovery-codes-head .mini-btn { flex: 0 0 auto; white-space: nowrap; }
+.recovery-codes-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.recovery-codes-list li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.recovery-codes-list code { font-family: var(--mono); font-size: 0.85rem; color: var(--cyan-soft); overflow-wrap: anywhere; }
 /* Acknowledgement checkbox: overrides the grid layout of
    .signup-result label so box and text sit on one flex line. */
 .signup-result label.ack-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-weight: 600; font-size: 0.95rem; }

@@ -61,8 +61,8 @@ for (const path of ["/signin", "/login"]) {
     expect(response?.status()).toBe(200);
     const dialog = page.getByRole("dialog", { name: "Sign in — with your API key" });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("lost key cannot be recovered");
-    await expect(dialog).toContainText("Sign up again for a new tenant");
+    await expect(dialog).toContainText("lost key can be replaced");
+    await expect(dialog).toContainText("the old key itself can never come back");
   });
 }
 
@@ -80,11 +80,17 @@ test("320px viewport: home and sign-in sheet have no horizontal overflow", async
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "The Permanent Memory Infrastructure" })).toBeVisible();
+  // Flake guard (CI run 46896488274 attempt #1 measured scrollWidth 328
+  // once, then passed on re-run and 3x locally): the page loads Inter /
+  // JetBrains Mono from Google Fonts, and measuring before the webfonts
+  // settle can catch fallback-font metrics. Wait for fonts first; the
+  // assertion itself is unchanged (still <= 320, nothing weakened).
+  await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
   await page.goto("/signin");
   const dialog = page.getByRole("dialog", { name: "Sign in — with your API key" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("lost key cannot be recovered");
+  await expect(dialog).toContainText("lost key can be replaced");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
