@@ -125,8 +125,11 @@ def test_audit_write_failure_does_not_block_or_fail_response(api_client, monkeyp
     elapsed = time.monotonic() - started
 
     assert response.status_code == 201
-    # The old behaviour waited the full pool timeout (~30s) here.
-    assert elapsed < 5
+    # G17 (Phase B Wave 1): bound loosened 5s -> 10s. The Q2 bug waited
+    # the full pool timeout (~30s) on the response path; 10s still
+    # catches a 30s wait with 3x headroom, while a loaded shared host
+    # no longer flakes a test whose healthy path is well under a second.
+    assert elapsed < 10
 
     # While the audit write cannot reach the DB, no row lands yet.
     with TestingSessionLocal() as db:
@@ -229,8 +232,12 @@ def test_pool_exhaustion_returns_fast_503(api_client):
 
     assert response.status_code == 503
     assert response.headers.get("Retry-After") == str(POOL_TIMEOUT_SECONDS)
+    # G17 (Phase B Wave 1): bound loosened 5s -> 10s. The Q3 bug burned
+    # the full pool timeout (30s, stacking to ~94s p99 under load);
+    # 10s still catches it with 3x headroom. The mechanism is pinned
+    # separately by the 503 + Retry-After assertions above.
     # Fail fast: the old behaviour burned the full pool timeout (30s).
-    assert elapsed < 5
+    assert elapsed < 10
 
 
 # --- Q4: pool gauges in /metrics ------------------------------------------

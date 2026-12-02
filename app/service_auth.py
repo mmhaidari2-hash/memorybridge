@@ -52,9 +52,19 @@ def _audit_or_log_auth_failure(
     """Record a failed authentication attempt (F1a).
 
     Audited when — and only when — the presented key resolves to a tenant
-    whose row exists: ``auth.verify_failed`` / ``failed``, actor
-    ``service_key``, actor_id the key prefix only (NEVER the full key or
-    the presented token). ``AuditEvent.tenant_id`` is NOT NULL with a
+    whose row exists: ``auth.verify_failed``, actor ``service_key``,
+    actor_id the key prefix only (NEVER the full key or the presented
+    token). The row's ``outcome`` carries the failure reason itself
+    (``hash_mismatch`` / ``key_not_active`` / ``tenant_not_active``) —
+    the same convention as the 402 audit, where outcome is the error
+    code, and as ``memory.*`` outcomes (``not_found`` / ``conflict`` /
+    ``decrypt_error``): ``AuditEvent`` has no free-text/detail column,
+    so the reason cannot live anywhere else in the row, and a generic
+    ``failed`` would force every reader back to the security log to
+    tell a revoked key from a suspended tenant. ``AuditEvent.outcome``
+    is a free-form ``String(32)`` and every reason above fits it, so
+    this needs no schema change; there is no audit-read API, so no
+    API contract changes either. ``AuditEvent.tenant_id`` is NOT NULL with a
     foreign key, so a failure with no identifiable tenant (unknown /
     garbage key, missing key, or a key whose tenant row is gone) must NOT
     be given a fabricated tenant_id: attributing an attacker's guess to
@@ -79,7 +89,7 @@ def _audit_or_log_auth_failure(
                     actor_type="service_key",
                     actor_id=key_prefix,
                     action="auth.verify_failed",
-                    outcome="failed",
+                    outcome=reason,
                     resource_type="service_api_key",
                     resource_id=key_id,
                     request_id=request_id,
