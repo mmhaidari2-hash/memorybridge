@@ -38,7 +38,16 @@ def test_guard_rejects_fast_when_full(api_client, monkeypatch):
     assert resp.status_code == 503
     assert resp.headers.get("retry-after") == "3"
     assert resp.json() == {"detail": "Service temporarily overloaded; please retry shortly."}
-    assert elapsed < 1.0, f"guard rejection took {elapsed:.2f}s, must be fast"
+    # Mechanism, not just wall-clock: the guard rejects off the
+    # semaphore state (locked() -> 503, never waits), so the semaphore
+    # must still be exhausted after the rejection — no permit was
+    # consumed or leaked by the rejected request.
+    assert concurrency_module._semaphore.locked()
+    # G17 (Phase B Wave 1): bound loosened 1.0s -> 5.0s. The Q5 bug was
+    # a ~36s end-to-end 503 (33s threadpool queueing); 5s still catches
+    # it with 7x headroom, while a loaded shared CI host no longer
+    # flakes the test on a sub-second scheduling delay.
+    assert elapsed < 5.0, f"guard rejection took {elapsed:.2f}s, must be fast"
 
 
 def test_guard_rejection_is_counted(api_client, monkeypatch):

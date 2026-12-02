@@ -34,8 +34,10 @@ os.environ["RATE_LIMIT_REQUESTS"] = "1000"
 os.environ["RATE_LIMIT_WINDOW_SECONDS"] = "60"
 
 from app.config import clear_settings_cache
+from app import audit as audit_module
 from app.database import Base, get_db, set_session_factory
 from app.auth_rate_limit import auth_fail_limiter
+from app.metrics import metrics
 from app.rate_limit import rate_limiter
 from main import app
 
@@ -185,6 +187,19 @@ client = TestClient(app)
 
 @pytest.fixture()
 def api_client():
+    # G18 (Phase B Wave 1): the metrics registry and the audit worker
+    # are process-global, but this fixture used to reset only the two
+    # rate limiters — correctness depended on individual files
+    # restoring shared state in finally: blocks. Reset them here,
+    # before every test, so no test can leak counted audit losses (or
+    # any other counter) into an unrelated test:
+    # 1. Drain the audit queue FIRST, into the previous test's tables —
+    #    dropping/truncating the tables first would strand queued rows
+    #    (or write them into the fresh tables). A False return (stuck
+    #    worker) is non-fatal: the queue is bounded and the next test
+    #    still starts from clean tables + a reset registry. (In PG mode
+    #    _reset_postgres_database drains again before truncating.)
+    audit_module.flush_audit(timeout=5)
     if USE_POSTGRES:
         _reset_postgres_database()
     else:
@@ -192,6 +207,19 @@ def api_client():
         Base.metadata.create_all(bind=engine)
     rate_limiter.reset()
     auth_fail_limiter.reset()
+    # 2. Reset the process-global metrics registry (re-seeds the
+    #    audit-failure counter at 0.0, so "silent" still means a 0
+    #    value, not an absent series).
+    metrics.reset()
+    # 3. Re-arm the audit worker's session factory: other modules
+    #    rebind it to their own engines (see _bind_conftest_db in
+    #    test_pool_audit_hardening.py / test_audit_shutdown_batch.py),
+    #    and a forgotten restore used to send the next test's audit
+    #    rows into the wrong database. The worker itself re-arms on
+    #    demand (record_audit -> _ensure_worker; shutdown_audit clears
+    #    the dead thread slot), so there is no explicit re-arm call —
+    #    the factory rebind + queue drain above are the whole reset.
+    set_session_factory(TestingSessionLocal)
     clear_settings_cache()
     app.dependency_overrides[get_db] = override_get_db
     return client

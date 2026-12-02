@@ -162,7 +162,8 @@ def _enforce_and_meter_audited(
     action: str,
     creating_memory: bool = False,
 ) -> None:
-    """enforce_and_meter + failed-outcome audit for 402 rejections (402-AUDIT).
+    """enforce_and_meter + failed-outcome audit for 402 rejections (402-AUDIT)
+    and 403 tenant_not_active rejections (G24, Phase B Wave 1).
 
     A 402 means the quota/subscription check refused the op before any
     business write happened, so the failure is audited (outcome = the
@@ -170,11 +171,14 @@ def _enforce_and_meter_audited(
     ``ops_quota_exceeded``) and the exception re-raised unchanged —
     same status, same body, same metering semantics (a refused op
     burns no quota: the increment happens only after all checks pass).
-    The audit write is autonomous (``record_audit`` enqueues to the
-    background worker), so it survives the caller transaction being
-    discarded. Non-402 HTTPExceptions (e.g. the 403
-    ``tenant_not_active``) are re-raised without an audit row — out of
-    scope for this piece.
+    A 403 ``tenant_not_active`` is audited the same way (outcome =
+    ``tenant_not_active``): it is reachable when the tenant stops
+    being active between authentication and metering — e.g. an admin
+    suspend lands in between — so the refusal must leave the same
+    one-row trace a 402 does. The audit write is autonomous
+    (``record_audit`` enqueues to the background worker), so it
+    survives the caller transaction being discarded. Other
+    HTTPExceptions are re-raised without an audit row.
     """
     try:
         enforce_and_meter(db, auth.tenant_id, creating_memory=creating_memory)
@@ -184,6 +188,12 @@ def _enforce_and_meter_audited(
             outcome = detail.get("error") or "quota_exceeded"
             # No resource_id: at the metering call site the session has
             # not been resolved yet (and on store it does not exist yet).
+            _audit(db, auth, request, action=action, outcome=outcome)
+        elif exc.status_code == 403:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            outcome = detail.get("error") or "tenant_not_active"
+            # Same shape as the 402 rows: no resource_id, the session
+            # was not resolved before metering.
             _audit(db, auth, request, action=action, outcome=outcome)
         raise
 

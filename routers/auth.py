@@ -16,14 +16,18 @@ from app.service_auth import verify_service_api_key
 router = APIRouter(tags=["Auth"])
 
 
-def _audit_402(request: Request, auth: AuthContext, *, outcome: str) -> None:
-    """Audit a 402 quota/subscription rejection on token creation (402-AUDIT).
+def _audit_metering_rejection(request: Request, auth: AuthContext, *, outcome: str) -> None:
+    """Audit a 402 quota/subscription rejection — or a 403
+    ``tenant_not_active`` rejection (G24, Phase B Wave 1) — on token
+    creation.
 
     Same action string as the success row (``auth.token_create``), same
     resource type (``user``); the user row does not exist yet, so
     ``resource_id`` is None and no token material is ever in the row.
     The write is autonomous (``record_audit`` enqueues to the background
     worker), so it survives the caller transaction being discarded.
+    (Was ``_audit_402``; renamed when the 403 half was added — same
+    shape, same call sites.)
     """
     record_audit(
         db=None,
@@ -51,7 +55,16 @@ def create_token(
     except HTTPException as exc:
         if exc.status_code == 402:
             detail = exc.detail if isinstance(exc.detail, dict) else {}
-            _audit_402(request, auth, outcome=detail.get("error") or "quota_exceeded")
+            _audit_metering_rejection(
+                request, auth, outcome=detail.get("error") or "quota_exceeded"
+            )
+        elif exc.status_code == 403:
+            # G24: same one-row trace as a 402 — reachable when the
+            # tenant stops being active between auth and metering.
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            _audit_metering_rejection(
+                request, auth, outcome=detail.get("error") or "tenant_not_active"
+            )
         raise
     user_token = f"mb_{secrets.token_urlsafe(32)}"
     db_user = User(

@@ -15,8 +15,9 @@ linger for stragglers.
 
 F1a-auth — failed auth attempts wrote no audit row. When the presented
 key resolves to an existing tenant the failure is now audited
-(``auth.verify_failed`` / ``failed``, actor_id = key prefix only, never
-the full key). When no tenant is identifiable the attempt is only
+(``auth.verify_failed``, outcome = the failure reason, e.g.
+``key_not_active`` / ``tenant_not_active`` / ``hash_mismatch``,
+actor_id = key prefix only, never the full key). When no tenant is identifiable the attempt is only
 logged to the security logger — fabricating a tenant_id would violate
 the audit FK and misattribute an attacker's guess to an innocent tenant.
 """
@@ -154,7 +155,11 @@ def test_batch_500_rows_land_exactly_once_in_fifo_order(api_client, monkeypatch)
     # 500 rows in ceil(500/100) = 5 transactions; a per-row worker would
     # have made 500. The batch size is the documented choice (100).
     assert batch_calls == [100, 100, 100, 100, 100]
-    assert drain_seconds < 10
+    # G17 (Phase B Wave 1): bound loosened 10s -> 15s. The pre-batch
+    # worker drained 500 rows at ~18 rows/s on a real disk (~27s); 15s
+    # still catches that regression, while a loaded shared host no
+    # longer flakes a drain that is a handful of commits here.
+    assert drain_seconds < 15
 
 
 def test_batch_drain_is_fast_on_file_backed_sqlite(api_client, tmp_path, monkeypatch):
@@ -199,7 +204,9 @@ def test_batch_drain_is_fast_on_file_backed_sqlite(api_client, tmp_path, monkeyp
         app.dependency_overrides[get_db] = override_get_db
         file_engine.dispose()
     # Before batching: ~27s on a real disk. After: a few commits.
-    assert drain_seconds < 10
+    # G17 (Phase B Wave 1): bound loosened 10s -> 15s — same reasoning
+    # as the in-memory batch test above (pre-batch ~27s still caught).
+    assert drain_seconds < 15
 
 
 def test_grace_wait_still_lands_row_before_record_audit_returns(api_client):
@@ -271,7 +278,11 @@ def test_shutdown_drains_backed_up_queue(api_client, monkeypatch):
 
     started = time.monotonic()
     assert audit_module.shutdown_audit(timeout=10) is True
-    assert time.monotonic() - started < 10
+    # G17 (Phase B Wave 1): bound loosened 10s -> 15s. shutdown_audit
+    # itself is capped by its own 10s budget, so this asserts the call
+    # did not blow materially past its budget (a hang would); the
+    # release-after-0.5s drain underneath is normally ~1s.
+    assert time.monotonic() - started < 15
 
     with TestingSessionLocal() as db:
         count = (
@@ -359,7 +370,13 @@ def test_shutdown_timeout_counts_leftover_rows(api_client, monkeypatch, caplog):
             started = time.monotonic()
             assert audit_module.shutdown_audit(timeout=1) is False
             elapsed = time.monotonic() - started
-        assert 0.9 <= elapsed < 5  # bounded: waited out the budget, no hang
+        # G17 (Phase B Wave 1): upper bound loosened 5s -> 10s; lower
+        # bound 0.9s UNCHANGED (it proves the call actually waited out
+        # the 1s drain budget instead of returning instantly). A hang
+        # is what this guards — the old loss mode never returned at
+        # all — and 10s still catches a shutdown that ignores its
+        # budget, while a loaded host no longer flakes the bound.
+        assert 0.9 <= elapsed < 10  # bounded: waited out the budget, no hang
         # The 150 still-queued rows are counted, not silently lost.
         assert _failures_total() == failures_before + 150
         assert "audit_shutdown_dropped count=150" in caplog.text
@@ -457,7 +474,7 @@ def test_revoked_key_failure_is_audited_without_leaking_key(api_client):
     assert row["tenant_id"] == tenant["id"]
     assert row["actor_type"] == "service_key"
     assert row["actor_id"] == prefix
-    assert row["outcome"] == "failed"
+    assert row["outcome"] == "key_not_active"
     assert row["resource_id"] == created["id"]
     assert plaintext not in str(row.values())
 
@@ -495,11 +512,15 @@ def test_hash_mismatch_key_failure_is_audited(api_client):
     assert len(rows) == 1
     assert rows[0]["tenant_id"] == tenant["id"]
     assert rows[0]["actor_id"] == api_key_prefix(plaintext)
+    assert rows[0]["outcome"] == "hash_mismatch"
 
 
 def test_suspended_tenant_key_failure_is_audited(api_client):
-    """Suspending a tenant suspends its keys; presenting one is a 401
-    against an identifiable tenant, so it is audited."""
+    """Suspending a tenant suspends its keys too, so presenting one is a
+    401 with reason ``key_not_active`` (the key-status check fires
+    before the tenant-status check). The ``tenant_not_active`` reason
+    is reachable via the env-key path instead — see
+    test_audit_loss_counting_b9.py."""
     _bind_conftest_db()
     tenant = _make_tenant()
     created = _make_key(tenant["id"])
@@ -516,6 +537,7 @@ def test_suspended_tenant_key_failure_is_audited(api_client):
     rows = _auth_verify_failed_rows()
     assert len(rows) == 1
     assert rows[0]["tenant_id"] == tenant["id"]
+    assert rows[0]["outcome"] == "key_not_active"
 
 
 def test_unknown_key_failure_is_logged_not_audited(api_client, caplog):

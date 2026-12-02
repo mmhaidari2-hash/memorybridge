@@ -157,15 +157,6 @@ def _write_batch_once(payloads: list[dict]) -> None:
         audit_db.close()
 
 
-def _write_event_once(payload: dict) -> None:
-    """Write one audit row in an isolated transaction (autonomous write).
-
-    Kept for callers that write a single row; implemented via the batch
-    writer so there is exactly one write path.
-    """
-    _write_batch_once([payload])
-
-
 def _count_failures(payloads: list[dict], reason: str) -> None:
     """Count each row in ``payloads`` once as permanently lost, and log it.
 
