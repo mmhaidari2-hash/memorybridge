@@ -36,6 +36,18 @@ jobs:
           test -d web/dist/assets
           test -f web/dist/favicon.svg
           ls -la web/dist web/dist/assets
+      # G14: the web's own tests run in CI, not just locally — Vitest unit
+      # tests first, then the Playwright smoke tests over the built dist
+      # (playwright.config.ts starts `vite preview` itself via webServer).
+      - name: Run web unit tests
+        run: npm test
+        working-directory: web
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Run web e2e tests
+        run: npm run test:e2e
+        working-directory: web
       # The test job downloads this exact artifact, so the suite runs
       # against the same dist the web job just built and verified (C-04).
       # Without it, the 12 dist-dependent tests always skip in CI.
