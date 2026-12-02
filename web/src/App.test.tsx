@@ -202,9 +202,10 @@ describe("App routing — scroll targets, sign-in sheet, billing", () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Sign-in modal copy — App.tsx:2036-2055                              */
-/*   Verbatim key-loss text: a lost key cannot be recovered, sign up   */
-/*   again. The 320px fit is a CSS property (index.css:780-784: the    */
+/* Sign-in modal copy — App.tsx:2561-2570                              */
+/*   Verbatim key-loss text: a lost key can be replaced with Key ID +  */
+/*   one recovery code; the old key itself can never come back. The    */
+/*   320px fit is a CSS property (index.css:780-784: the    */
 /*   sheet is `width: min(620px, 100%)`); jsdom has no layout engine,  */
 /*   so the test pins the shipped rule + the absence of any fixed      */
 /*   inline width, and the real 320px viewport check is the Playwright */
@@ -212,9 +213,9 @@ describe("App routing — scroll targets, sign-in sheet, billing", () => {
 /* ------------------------------------------------------------------ */
 describe("sign-in modal", () => {
   const KEY_LOSS_COPY =
-    "There is no “forgot password”, and a lost key cannot be recovered. " +
-    "Sign up again for a new tenant — anything stored under the old one " +
-    "stays on the server, but is unreachable without the key.";
+    "There is no “forgot password”, but a lost key can be replaced: " +
+    "with your Key ID + one recovery code you get a new key — the old " +
+    "key itself can never come back, and your memories stay untouched.";
 
   it.each(["/signin", "/login"])("opens the sign-in sheet for %s with the honest key-loss text", (path) => {
     goTo(path);

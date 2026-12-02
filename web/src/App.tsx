@@ -54,6 +54,11 @@ type SignupResult = {
   slug: string;
   plan_code: string;
   api_key: string;
+  /* B6 key recovery (O-4 (a)): the key's id and 8 one-time recovery codes,
+     shown once at signup. Both are optional so an older API that does not
+     send them yet still renders the result fine. */
+  key_id?: string;
+  recovery_codes?: string[];
   checkout_url?: string | null;
   message: string;
 };
@@ -464,6 +469,468 @@ function HealthCheck() {
         {copied ? "Copied ✓" : "Copy"}
       </button>
     </div>
+  );
+}
+
+/* ---------------- B6 key recovery (O-4 (a)) ---------------- */
+/* The server stores only a hash of the API key, so a lost key can never
+   come back — recovery is a secure RE-ISSUE: the old key is revoked, a
+   new key is issued, and memories are untouched. A newly issued key is
+   always shown the same way (signup result and recovery completion):
+   the key itself, its Key ID, and 8 one-time recovery codes — all shown
+   once, each with a Copy button. Nothing here is persisted to storage:
+   the values live in React state only, like the signup key before it. */
+function IssuedKeyDisplay({
+  apiKey,
+  keyId,
+  recoveryCodes,
+}: {
+  apiKey: string;
+  keyId?: string | null;
+  recoveryCodes?: string[] | null;
+}) {
+  const [copiedKey, setCopiedKey] = useState(false);
+  const [copiedKeyId, setCopiedKeyId] = useState(false);
+  const [copiedCode, setCopiedCode] = useState<number | null>(null);
+  const [copiedAll, setCopiedAll] = useState(false);
+
+  async function copyText(text: string, done: () => void, reset: () => void) {
+    try {
+      await navigator.clipboard.writeText(text);
+      done();
+      window.setTimeout(reset, 1600);
+    } catch {
+      /* Clipboard unavailable — the value is still selectable in its field. */
+    }
+  }
+
+  const codes = recoveryCodes && recoveryCodes.length > 0 ? recoveryCodes : null;
+
+  return (
+    <>
+      <label>
+        API key (copy now)
+        <span className="key-copy-row">
+          <input readOnly value={apiKey} aria-label="Your API key" onFocus={(e) => e.target.select()} />
+          <button
+            type="button"
+            className="mini-btn"
+            onClick={() => void copyText(apiKey, () => setCopiedKey(true), () => setCopiedKey(false))}
+          >
+            {copiedKey ? "Copied ✓" : "Copy"}
+          </button>
+        </span>
+      </label>
+      {keyId ? (
+        <label>
+          Key ID (keep this — you need it to recover a lost key)
+          <span className="key-copy-row">
+            <input readOnly value={keyId} aria-label="Your Key ID" onFocus={(e) => e.target.select()} />
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => void copyText(keyId, () => setCopiedKeyId(true), () => setCopiedKeyId(false))}
+            >
+              {copiedKeyId ? "Copied ✓" : "Copy"}
+            </button>
+          </span>
+        </label>
+      ) : null}
+      {codes ? (
+        <div className="recovery-codes">
+          <div className="recovery-codes-head">
+            <span>Recovery codes — save these somewhere safe</span>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => void copyText(codes.join("\n"), () => setCopiedAll(true), () => setCopiedAll(false))}
+            >
+              {copiedAll ? "Copied ✓" : "Copy all"}
+            </button>
+          </div>
+          <ul className="recovery-codes-list">
+            {codes.map((code, i) => (
+              <li key={code}>
+                <code>{code}</code>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => void copyText(code, () => setCopiedCode(i), () => setCopiedCode(null))}
+                >
+                  {copiedCode === i ? "Copied ✓" : "Copy"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="key-subnote">Each code works once — using one to recover a key burns it.</p>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+type RecoveryStatusValue = "awaiting_code" | "pending_delay" | "completed" | "cancelled";
+
+type RecoveryState = {
+  recovery_request_id: string;
+  status: RecoveryStatusValue;
+  available_at: string | null;
+  failed_attempts?: number;
+  locked_until?: string | null;
+};
+
+type IssuedKey = {
+  api_key: string;
+  key_id: string;
+  recovery_codes: string[];
+  message?: string;
+};
+
+type JsonRecord = { [key: string]: unknown };
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : null;
+}
+
+function apiErrorMessage(data: unknown, fallback: string): string {
+  const rec = asRecord(data);
+  const detail = rec?.detail;
+  if (typeof detail === "string") return detail;
+  const detailRec = asRecord(detail);
+  if (typeof detailRec?.message === "string") return detailRec.message;
+  if (typeof rec?.message === "string") return rec.message;
+  return fallback;
+}
+
+/* Wrong-code responses may report how many attempts are left (as
+   attempts_remaining / remaining_attempts) or how many failed
+   (failed_attempts, out of 5 before a 15-minute lockout). */
+function attemptsRemaining(data: unknown): number | null {
+  const rec = asRecord(data);
+  if (!rec) return null;
+  if (typeof rec.attempts_remaining === "number") return rec.attempts_remaining;
+  if (typeof rec.remaining_attempts === "number") return rec.remaining_attempts;
+  if (typeof rec.failed_attempts === "number") return Math.max(0, 5 - rec.failed_attempts);
+  return attemptsRemaining(rec.detail);
+}
+
+function formatTime(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
+
+/* "Lost your API key?" — three steps against /v1/key-recovery/:
+   1. identify (slug + Key ID) → 2. prove (one recovery code) →
+   3. wait 24 h, then collect the new key. Cancelling needs the old key
+   (still working during the wait) or another recovery code. */
+function KeyRecovery({ onClose }: { onClose: () => void }) {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [slug, setSlug] = useState("");
+  const [keyId, setKeyId] = useState("");
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [status, setStatus] = useState<RecoveryState | null>(null);
+  const [issued, setIssued] = useState<IssuedKey | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showCancel, setShowCancel] = useState(false);
+  const [cancelOldKey, setCancelOldKey] = useState("");
+  const [cancelCode, setCancelCode] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+
+  async function fetchStatus(id: string): Promise<RecoveryState | null> {
+    try {
+      const res = await fetch(apiUrl(`/v1/key-recovery/${id}`));
+      const data: unknown = await res.json().catch(() => null);
+      if (!res.ok) return null;
+      const state = data as RecoveryState;
+      setStatus(state);
+      return state;
+    } catch {
+      return null;
+    }
+  }
+
+  /* Step 3 polls the status so "Get my new key" enables itself once the
+     24-hour wait is over — no page reload needed. The first status comes
+     from the prove response; the poll only refreshes it. */
+  useEffect(() => {
+    if (step !== 3 || !requestId) return;
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      void fetchStatus(requestId);
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [step, requestId]);
+
+  async function onStart(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(apiUrl("/v1/key-recovery/start"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: slug.trim(), key_id: keyId.trim() }),
+      });
+      const data: unknown = await res.json().catch(() => null);
+      if (res.status === 404) {
+        throw new Error("We couldn't find that tenant / Key ID combination.");
+      }
+      if (!res.ok) throw new Error(apiErrorMessage(data, "Something went wrong. Try again."));
+      const id = asRecord(data)?.recovery_request_id;
+      if (typeof id !== "string") throw new Error("Something went wrong. Try again.");
+      setRequestId(id);
+      setStep(2);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onProve(event: FormEvent) {
+    event.preventDefault();
+    if (!requestId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(apiUrl(`/v1/key-recovery/${requestId}/prove`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim() }),
+      });
+      const data: unknown = await res.json().catch(() => null);
+      if (res.status === 401) {
+        const remaining = attemptsRemaining(data);
+        throw new Error(
+          remaining !== null
+            ? `That code didn't work. ${remaining} attempt${remaining === 1 ? "" : "s"} left before a 15-minute lockout.`
+            : "That code didn't work.",
+        );
+      }
+      if (res.status === 429 || res.status === 423) {
+        const until = asRecord(data)?.locked_until ?? asRecord(asRecord(data)?.detail)?.locked_until;
+        throw new Error(
+          typeof until === "string"
+            ? `Too many wrong codes — locked until ${formatTime(until)}.`
+            : "Too many wrong codes — try again in 15 minutes.",
+        );
+      }
+      if (!res.ok) throw new Error(apiErrorMessage(data, "Something went wrong. Try again."));
+      const state = data as RecoveryState;
+      setStatus(state);
+      setStep(3);
+      setNotice(
+        `Request accepted. Your new key will be ready at ${formatTime(state.available_at)} (24-hour wait). Your old key still works until then.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /* The button is enabled only when the request is pending_delay AND the
+     wait is over; the API still enforces it (409 before available_at). */
+  const ready =
+    status?.status === "pending_delay" &&
+    !!status.available_at &&
+    now >= new Date(status.available_at).getTime();
+
+  async function onComplete() {
+    if (!requestId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(apiUrl(`/v1/key-recovery/${requestId}/complete`), { method: "POST" });
+      const data: unknown = await res.json().catch(() => null);
+      if (res.status === 409) {
+        const at = asRecord(data)?.available_at;
+        throw new Error(
+          `Not ready yet — available at ${formatTime(typeof at === "string" ? at : status?.available_at)}.`,
+        );
+      }
+      if (!res.ok) throw new Error(apiErrorMessage(data, "Something went wrong. Try again."));
+      const rec = asRecord(data);
+      const apiKey = rec?.api_key;
+      const newKeyId = rec?.key_id;
+      const codes = rec?.recovery_codes;
+      if (typeof apiKey !== "string" || typeof newKeyId !== "string" || !Array.isArray(codes)) {
+        throw new Error("Something went wrong. Try again.");
+      }
+      setIssued({
+        api_key: apiKey,
+        key_id: newKeyId,
+        recovery_codes: codes.filter((c): c is string => typeof c === "string"),
+        message: typeof rec?.message === "string" ? rec.message : undefined,
+      });
+      void fetchStatus(requestId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCancel(event: FormEvent) {
+    event.preventDefault();
+    if (!requestId) return;
+    const oldKey = cancelOldKey.trim();
+    const otherCode = cancelCode.trim();
+    if (!oldKey && !otherCode) {
+      setError("Enter your old API key or another recovery code to cancel.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (oldKey) headers["X-MemoryBridge-Key"] = oldKey;
+      const res = await fetch(apiUrl(`/v1/key-recovery/${requestId}/cancel`), {
+        method: "POST",
+        headers,
+        body: oldKey ? undefined : JSON.stringify({ code: otherCode }),
+      });
+      const data: unknown = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(apiErrorMessage(data, "Couldn't cancel the request. Check the key or code and try again."));
+      }
+      await fetchStatus(requestId);
+      setShowCancel(false);
+      setCancelOldKey("");
+      setCancelCode("");
+      setNotice("Request cancelled. Your old key keeps working.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't cancel the request. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Lost your API key?" onClose={onClose}>
+      <p>
+        A lost key can never come back — recovery issues you a <strong>new</strong> key
+        instead. Your old key is revoked when the new one is issued, and your
+        memories stay untouched.
+      </p>
+      {issued ? (
+        <div className="signup-result">
+          {issued.message ? <p>{issued.message}</p> : null}
+          <IssuedKeyDisplay apiKey={issued.api_key} keyId={issued.key_id} recoveryCodes={issued.recovery_codes} />
+          <p className="key-note">Your new key is shown once — copy it now, with your new Key ID and recovery codes.</p>
+          <button type="button" className="btn btn-glow" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      ) : step === 1 ? (
+        <form onSubmit={onStart} className="signup-form">
+          <p className="key-subnote">Step 1 of 3 — identify your tenant.</p>
+          <label>
+            Tenant slug
+            <input required value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="your-tenant-slug" />
+          </label>
+          <label>
+            Key ID
+            <input required value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder="Shown at signup, next to your API key" />
+          </label>
+          {error && <p className="form-error">{error}</p>}
+          <div className="cta-row">
+            <button className="btn btn-glow" type="submit" disabled={busy}>
+              {busy ? "Working…" : "Continue"}
+            </button>
+            <button className="btn btn-glass" type="button" disabled={busy} onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : step === 2 ? (
+        <form onSubmit={onProve} className="signup-form">
+          <p className="key-subnote">Step 2 of 3 — prove it&apos;s yours with one recovery code. The code is used up once it works.</p>
+          <label>
+            One recovery code
+            <input required value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" />
+          </label>
+          {error && <p className="form-error">{error}</p>}
+          <div className="cta-row">
+            <button className="btn btn-glow" type="submit" disabled={busy}>
+              {busy ? "Working…" : "Verify code"}
+            </button>
+            <button
+              className="btn btn-glass"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setStep(1);
+                setError(null);
+              }}
+            >
+              Back
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="signup-result">
+          <p className="key-subnote">Step 3 of 3 — the 24-hour wait.</p>
+          {notice && <p>{notice}</p>}
+          {status && (
+            <p>
+              Status: <strong>{status.status}</strong>
+              {status.available_at ? <> · new key ready at {formatTime(status.available_at)}</> : null}
+              {status.failed_attempts ? (
+                <> · {status.failed_attempts} failed attempt{status.failed_attempts === 1 ? "" : "s"}</>
+              ) : null}
+              {status.locked_until ? <> · locked until {formatTime(status.locked_until)}</> : null}
+            </p>
+          )}
+          {error && <p className="form-error">{error}</p>}
+          <div className="cta-row">
+            <button type="button" className="btn btn-glow" disabled={busy || !ready} onClick={() => void onComplete()}>
+              Get my new key
+            </button>
+            <button type="button" className="btn btn-glass" disabled={busy} onClick={() => void fetchStatus(requestId ?? "")}>
+              Refresh status
+            </button>
+          </div>
+          {!ready && status?.status === "pending_delay" && status.available_at ? (
+            <p className="key-subnote">Not ready yet — available at {formatTime(status.available_at)}.</p>
+          ) : null}
+          {status?.status === "cancelled" ? <p>Request cancelled. Your old key keeps working.</p> : null}
+          {status?.status === "pending_delay" || status?.status === "awaiting_code" ? (
+            showCancel ? (
+              <form onSubmit={onCancel} className="signup-form">
+                <p className="key-subnote">Cancel with your old API key (it still works during the wait) or another recovery code.</p>
+                <label>
+                  Old API key
+                  <input value={cancelOldKey} onChange={(e) => setCancelOldKey(e.target.value)} placeholder="mbs_…" autoComplete="off" />
+                </label>
+                <label>
+                  Or another recovery code
+                  <input value={cancelCode} onChange={(e) => setCancelCode(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" />
+                </label>
+                <div className="cta-row">
+                  <button className="btn btn-glow" type="submit" disabled={busy}>
+                    {busy ? "Working…" : "Cancel request"}
+                  </button>
+                  <button className="btn btn-glass" type="button" disabled={busy} onClick={() => setShowCancel(false)}>
+                    Keep request
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <button type="button" className="link-quiet" onClick={() => { setShowCancel(true); setError(null); }}>
+                Cancel request
+              </button>
+            )
+          ) : null}
+        </div>
+      )}
+    </Sheet>
   );
 }
 
@@ -1200,7 +1667,7 @@ function BillingResult({ kind }: { kind: "success" | "cancel" }) {
   );
 }
 
-type SheetKind = "signup" | "compare" | "api" | "signin" | null;
+type SheetKind = "signup" | "compare" | "api" | "signin" | "recovery" | null;
 
 function Landing({
   initialSheet = null,
@@ -1222,7 +1689,6 @@ function Landing({
      the Stripe redirect happens ONLY after the customer ticks the
      acknowledgement box and clicks "Continue to payment". */
   const [keySaved, setKeySaved] = useState(false);
-  const [keyCopied, setKeyCopied] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /* Round 11: the nav keycap that was clicked stays visibly depressed /
@@ -1297,20 +1763,8 @@ function Landing({
     }
     setResult(null);
     setKeySaved(false);
-    setKeyCopied(false);
     setSheet("signup");
     setMenuOpen(false);
-  }
-
-  async function copyApiKey() {
-    if (!result) return;
-    try {
-      await navigator.clipboard.writeText(result.api_key);
-      setKeyCopied(true);
-      window.setTimeout(() => setKeyCopied(false), 1600);
-    } catch {
-      setKeyCopied(false);
-    }
   }
 
   /* O-3 (a): the ONLY place the paid flow leaves for Stripe. The button
@@ -1344,12 +1798,12 @@ function Landing({
       }
       setResult(data as SignupResult);
       setKeySaved(false);
-      setKeyCopied(false);
       /* O-3 (a) confirm-then-redirect: NO redirect here. The key is shown
          first in the result view below; the redirect to Stripe happens
          only when the customer ticks "I have saved my API key" and clicks
-         "Continue to payment". A lost key cannot be recovered, so the
-         customer must see it before leaving the page. */
+         "Continue to payment". The key is shown once, so the customer must
+         see it before leaving the page — losing it later means recovery
+         (a new key is re-issued; the old one never comes back). */
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {
@@ -1977,16 +2431,8 @@ function Landing({
           {result ? (
             <div className="signup-result">
               <p>{result.message}</p>
-              <label>
-                API key (copy now)
-                <span className="key-copy-row">
-                  <input readOnly value={result.api_key} aria-label="Your API key" onFocus={(e) => e.target.select()} />
-                  <button type="button" className="mini-btn" onClick={copyApiKey}>
-                    {keyCopied ? "Copied ✓" : "Copy"}
-                  </button>
-                </span>
-              </label>
-              <p className="key-note">Copy it now — it is shown once and never stored in plain text. A lost key cannot be recovered.</p>
+              <IssuedKeyDisplay apiKey={result.api_key} keyId={result.key_id} recoveryCodes={result.recovery_codes} />
+              <p className="key-note">Your API key is shown once. If you lose it, you can get a new one with your Key ID + one recovery code — the old key itself can never come back, and your memories stay untouched.</p>
               {result.checkout_url ? (
                 <>
                   <p className="key-note">
@@ -2113,10 +2559,13 @@ function Landing({
               <code>X-MemoryBridge-Key: mbs_…</code>
             </li>
             <li>
-              <strong>Lost your key?</strong> There is no “forgot password”, and a
-              lost key cannot be recovered. Sign up again for a new tenant —
-              anything stored under the old one stays on the server, but is
-              unreachable without the key.
+              <strong>Lost your key?</strong> There is no “forgot password”,
+              but a lost key can be replaced: with your Key ID + one recovery
+              code you get a new key — the old key itself can never come
+              back, and your memories stay untouched.{" "}
+              <button type="button" className="link-quiet" onClick={() => setSheet("recovery")}>
+                Lost your API key? Recover it →
+              </button>
             </li>
           </ol>
           <div className="cta-row">
@@ -2129,6 +2578,8 @@ function Landing({
           </div>
         </Sheet>
       )}
+
+      {sheet === "recovery" && <KeyRecovery onClose={() => setSheet(null)} />}
     </div>
   );
 }

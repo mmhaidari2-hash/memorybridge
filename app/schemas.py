@@ -163,8 +163,57 @@ class SignupResponse(BaseModel):
     slug: str
     plan_code: str
     api_key: str
+    # B6 key recovery (O-4 option (a)): the id of the issued key and the
+    # one-time-use recovery codes, shown once at signup.
+    key_id: str = ""
+    recovery_codes: list[str] = Field(default_factory=list)
     checkout_url: Optional[str] = None
     session_id: Optional[str] = None
+    message: str
+
+
+class RecoveryStartRequest(BaseModel):
+    slug: str
+    key_id: str
+
+
+class RecoveryStartResponse(BaseModel):
+    recovery_request_id: str
+    status: str
+    message: str
+
+
+class RecoveryProveRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+
+
+class RecoveryProveResponse(BaseModel):
+    recovery_request_id: str
+    status: str
+    available_at: Optional[str] = None
+    message: str
+
+
+class RecoveryCancelRequest(BaseModel):
+    # A recovery code proving ownership; alternative to the old API key
+    # (Piece B decides which auth path was used).
+    code: Optional[str] = None
+
+
+class RecoveryStatusResponse(BaseModel):
+    recovery_request_id: str
+    status: str
+    available_at: Optional[str] = None
+    failed_attempts: int = 0
+    locked_until: Optional[str] = None
+
+
+class RecoveryCompleteResponse(BaseModel):
+    tenant_id: str
+    key_id: str
+    api_key: str
+    recovery_codes: list[str]
+    old_key_id: str
     message: str
 
 

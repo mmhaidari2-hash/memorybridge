@@ -18,6 +18,7 @@ from app.config import CURRENT_API_KEY_HASH_VERSION, api_key_prefix, get_setting
 from app.database import get_db
 from app.models import Plan, ServiceApiKey, Tenant
 from app.rate_limit import rate_limiter
+from app.recovery_codes import issue_recovery_codes
 from app.schemas import (
     BillingConfigResponse,
     BillingStatusResponse,
@@ -185,6 +186,13 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
             status="active",
         )
         db.add(key)
+        db.flush()  # populate key.id (column default) before recovery codes reference it
+
+        # B6 key recovery (O-4 option (a)): issue one-time-use recovery
+        # codes in the same transaction as tenant + key, so a failed
+        # signup rolls them back too. Plaintext codes are returned once
+        # in the response and never stored or logged.
+        recovery_codes = issue_recovery_codes(db, tenant.id, key.id)
 
         db.commit()
     except HTTPException:
@@ -214,6 +222,8 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
         slug=tenant.slug,
         plan_code="free" if not wants_paid else payload.plan_code,
         api_key=plaintext_key,
+        key_id=key.id,
+        recovery_codes=recovery_codes,
         checkout_url=checkout_url,
         session_id=session_id,
         message=message,

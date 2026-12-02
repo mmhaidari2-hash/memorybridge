@@ -47,6 +47,16 @@ class Tenant(Base):
         back_populates="tenant",
         cascade="all, delete-orphan",
     )
+    recovery_codes = relationship(
+        "RecoveryCode",
+        back_populates="tenant",
+        cascade="all, delete-orphan",
+    )
+    key_recovery_requests = relationship(
+        "KeyRecoveryRequest",
+        back_populates="tenant",
+        cascade="all, delete-orphan",
+    )
 
 
 class ServiceApiKey(Base):
@@ -230,6 +240,76 @@ class UsageCounter(Base):
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
     tenant = relationship("Tenant", back_populates="usage_counters")
+
+
+class RecoveryCode(Base):
+    """One-time-use recovery code (B6, O-4 option (a)).
+
+    Only the HMAC hash is stored — the plaintext code is shown once at
+    signup and never stored or logged. A code is spent by setting
+    ``used_at``; codes replaced at re-issue time are marked
+    ``superseded_at``. ``code_hash`` is unique so the same code can
+    never be issued twice.
+    """
+
+    __tablename__ = "recovery_codes"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id = Column(
+        String,
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    api_key_id = Column(
+        String,
+        ForeignKey("service_api_keys.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    code_hash = Column(String(64), unique=True, nullable=False, index=True)
+    used_at = Column(DateTime, nullable=True)
+    superseded_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+    tenant = relationship("Tenant", back_populates="recovery_codes")
+
+
+class KeyRecoveryRequest(Base):
+    """One key-recovery attempt (B6, O-4 option (a)).
+
+    ``status`` moves awaiting_code -> pending_delay -> completed |
+    cancelled. A locked request stays awaiting_code with ``locked_until``
+    set. ``available_at`` is the end of the 24-hour delay, set when a
+    code is proved; ``code_hash_used`` records which code proved it.
+    """
+
+    __tablename__ = "key_recovery_requests"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id = Column(
+        String,
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    api_key_id = Column(
+        String,
+        ForeignKey("service_api_keys.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status = Column(String(32), nullable=False, default="awaiting_code")
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime, nullable=True)
+    code_hash_used = Column(String(64), nullable=True)
+    requested_at = Column(DateTime, default=utc_now, nullable=False)
+    available_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+    tenant = relationship("Tenant", back_populates="key_recovery_requests")
 
 
 class StripeWebhookEvent(Base):
