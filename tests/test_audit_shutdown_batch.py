@@ -38,6 +38,7 @@ from app.models import AuditEvent, ServiceApiKey, Tenant
 from main import app
 from tests.conftest import (
     ADMIN_HEADERS,
+    USE_POSTGRES,
     TestingSessionLocal,
     api_client,  # noqa: F401  (fixture)
     client,
@@ -132,10 +133,20 @@ def test_batch_500_rows_land_exactly_once_in_fifo_order(api_client, monkeypatch)
             .filter(AuditEvent.action == "test.batch")
             .count()
         )
+        # FIFO order: SQLite has rowid (insertion order); Postgres does
+        # not. There, created_at is a per-row wall-clock default set at
+        # INSERT time, so it is non-decreasing in insertion order, and
+        # resource_id (q2-0000..q2-0499, monotonic in enqueue order)
+        # breaks any same-microsecond ties in enqueue order.
+        order_by = (
+            "created_at, resource_id"
+            if USE_POSTGRES
+            else "rowid"
+        )
         rows = db.execute(
             text(
                 "SELECT resource_id FROM audit_events "
-                "WHERE action = 'test.batch' ORDER BY rowid"
+                f"WHERE action = 'test.batch' ORDER BY {order_by}"
             )
         ).fetchall()
     assert count == 500

@@ -8,41 +8,6 @@ on:
   pull_request:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    env:
-      PYTHONPATH: .
-      DATABASE_URL: postgresql://memorybridge:memorybridge@localhost:5432/memorybridge
-      ENCRYPTION_KEY: eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=
-      SERVICE_API_KEYS: mbs_ci_service_key_abcdefghijklmnopqrstuv
-      ADMIN_API_KEY: mba_ci_admin_key_abcdefghijklmnopqrstuvwxyz0123
-      TOKEN_HASH_PEPPER: cGVwcGVyLXBlcHBlci1wZXBwZXItcGVwcGVyIQ==
-      RATE_LIMIT_REQUESTS: "1000"
-      RATE_LIMIT_WINDOW_SECONDS: "60"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Audit dependencies
-        run: |
-          pip install "setuptools>=84.1.0" pip-audit==2.10.1
-          pip-audit
-
-      - name: Compile Python
-        run: python -m compileall app routers main.py memorybridge_client.py
-
-      - name: Run tests
-        run: pytest -q
-
   web:
     runs-on: ubuntu-latest
     steps:
@@ -57,6 +22,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
         working-directory: web
+      - name: Lint site
+        run: npm run lint
+        working-directory: web
       - name: Build site
         run: npm run build
         working-directory: web
@@ -68,3 +36,275 @@ jobs:
           test -d web/dist/assets
           test -f web/dist/favicon.svg
           ls -la web/dist web/dist/assets
+      # G14: the web's own tests run in CI, not just locally — Vitest unit
+      # tests first, then the Playwright smoke tests over the built dist
+      # (playwright.config.ts starts `vite preview` itself via webServer).
+      - name: Run web unit tests
+        run: npm test
+        working-directory: web
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Run web e2e tests
+        run: npm run test:e2e
+        working-directory: web
+      # The test job downloads this exact artifact, so the suite runs
+      # against the same dist the web job just built and verified (C-04).
+      # Without it, the 12 dist-dependent tests always skip in CI.
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    runs-on: ubuntu-latest
+    needs: web
+    env:
+      PYTHONPATH: .
+      DATABASE_URL: postgresql://memorybridge:memorybridge@localhost:5432/memorybridge
+      MB_TEST_USE_POSTGRES: "1"
+      MB_TEST_PG_URL: postgresql://memorybridge:memorybridge@localhost:5432/memorybridge
+      ENCRYPTION_KEY: eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=
+      SERVICE_API_KEYS: mbs_ci_service_key_abcdefghijklmnopqrstuv
+      ADMIN_API_KEY: mba_ci_admin_key_abcdefghijklmnopqrstuvwxyz0123
+      TOKEN_HASH_PEPPER: cGVwcGVyLXBlcHBlci1wZXBwZXItcGVwcGVyIQ==
+      RATE_LIMIT_REQUESTS: "1000"
+      RATE_LIMIT_WINDOW_SECONDS: "60"
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: memorybridge
+          POSTGRES_PASSWORD: memorybridge
+          POSTGRES_DB: memorybridge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U memorybridge -d memorybridge"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest-cov
+
+      - name: Audit dependencies
+        run: |
+          pip install "setuptools>=84.1.0" pip-audit==2.10.1
+          pip-audit
+
+      # pg_dump refuses to dump a server newer than itself, and the stock
+      # client on ubuntu-24.04 runners is 16.x while the service above is
+      # postgres:18. The two opt-in Postgres backup tests call pg_dump /
+      # pg_restore from PATH, so without an 18 client they fail (not skip).
+      # Install the PGDG 18 client only when the runner does not already
+      # provide pg_dump >= 18 (ubuntu-26.04 runners ship 18.x, so this is
+      # a no-op there). The version assert at the end is the loud failure
+      # if the install ever stops working.
+      - name: Ensure PostgreSQL 18 client tools
+        run: |
+          set -eu
+          if command -v pg_dump >/dev/null 2>&1; then
+            major=$(pg_dump --version | grep -oE '[0-9]+' | head -n 1)
+            major=${major:-0}
+            bin_dir=$(command -v pg_dump | xargs dirname)
+          else
+            major=0
+            bin_dir=""
+          fi
+          if [ "$major" -ge 18 ]; then
+            echo "pg_dump $(pg_dump --version) already >= 18; nothing to install"
+          else
+            echo "pg_dump is ${major} (< 18 or missing); installing postgresql-client-18 from PGDG"
+            curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+              | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+            . /etc/os-release
+            echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client-18
+            bin_dir="/usr/lib/postgresql/18/bin"
+            echo "$bin_dir" >> "$GITHUB_PATH"
+          fi
+          "$bin_dir/pg_dump" --version
+          "$bin_dir/pg_restore" --version
+          test "$("$bin_dir/pg_dump" --version | grep -oE '[0-9]+' | head -n 1)" -ge 18
+
+      - name: Download web/dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      # Fail loudly here (not via 12 silent skips later) if the artifact
+      # download did not restore the built site.
+      - name: Verify dist
+        run: |
+          test -f web/dist/index.html
+          test -d web/dist/assets
+          test -f web/dist/favicon.svg
+
+      - name: Compile Python
+        run: python -m compileall app routers main.py memorybridge_client.py
+
+      # C-05: the migration chain is applied to a FRESH Postgres database
+      # (a dedicated scratch database, never the database the suite runs
+      # against) and the resulting schema is verified in the next step.
+      # DATABASE_URL is overridden per-step: alembic reads it via
+      # app.database.get_database_url() (see migrations/env.py).
+      - name: Migrate fresh scratch database
+        env:
+          DATABASE_URL: postgresql://memorybridge:memorybridge@localhost:5432/memorybridge_migrate
+        run: |
+          python - <<'PY'
+          import psycopg2
+          from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+          conn = psycopg2.connect(
+              host="localhost", port=5432, user="memorybridge",
+              password="memorybridge", dbname="postgres",
+          )
+          conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
+          cur = conn.cursor()
+          cur.execute(
+              "SELECT 1 FROM pg_database WHERE datname = %s",
+              ("memorybridge_migrate",),
+          )
+          if cur.fetchone() is None:
+              cur.execute("CREATE DATABASE memorybridge_migrate")
+              print("created database memorybridge_migrate")
+          else:
+              print("database memorybridge_migrate already exists")
+          conn.close()
+          PY
+          alembic upgrade head
+          alembic current
+
+      - name: Verify migrated schema
+        env:
+          DATABASE_URL: postgresql://memorybridge:memorybridge@localhost:5432/memorybridge_migrate
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          eng = create_engine(os.environ["DATABASE_URL"])
+          with eng.connect() as conn:
+              version = conn.execute(
+                  text("SELECT version_num FROM alembic_version")
+              ).scalar_one()
+              tables = {
+                  row[0]
+                  for row in conn.execute(
+                      text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+                  )
+              }
+          expected = {
+              "tenants", "service_api_keys", "users", "memory_records",
+              "audit_events", "plans", "tenant_subscriptions",
+              "usage_counters", "stripe_webhook_events",
+              "stripe_webhook_inbox", "alembic_version",
+          }
+          missing = expected - tables
+          assert version, "alembic_version is empty after upgrade head"
+          assert not missing, f"missing tables after alembic upgrade head: {sorted(missing)}"
+          print(f"alembic_version={version} tables={len(tables)}")
+          PY
+          test "$(alembic current | grep -c '(head)')" = "1"
+
+      - name: Run tests
+        run: pytest -q --cov=app --cov=routers --cov=main --cov=memorybridge_client --cov-report=term-missing --cov-fail-under=80 --junitxml=pytest-results.xml
+
+      # C-04: the suite must not silently skip the dist-dependent tests.
+      # With web/dist present and the Postgres service up, the only
+      # legitimate skips are the SQLite-only pool-gauges test and the
+      # two orphan-key tests (Postgres enforces the service_api_keys ->
+      # tenants FK, so that state cannot be constructed there — the
+      # branch is pinned on SQLite and defensive-only on Postgres).
+      # The 2 opt-in Postgres backup tests must actually RUN here
+      # (MB_TEST_PG_URL is set above), so this also asserts they are
+      # in the passed set, not the skipped set.
+      - name: Fail if too many tests skip
+        if: always()
+        run: |
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          PG_TESTS = {
+              "test_pg_dump_restore_roundtrip_on_scratch_postgres",
+              "test_postgres_restore_refuses_target_with_data",
+          }
+          try:
+              tree = ET.parse("pytest-results.xml")
+          except FileNotFoundError:
+              print("FAIL: pytest-results.xml missing (pytest did not run to completion)")
+              sys.exit(1)
+          skipped, pg_ran = [], []
+          for case in tree.getroot().iter("testcase"):
+              name = case.get("name", "")
+              if case.find("skipped") is not None:
+                  skipped.append(name)
+              elif name in PG_TESTS:
+                  pg_ran.append(name)
+          missing_pg = sorted(PG_TESTS - set(pg_ran))
+          print(f"skipped={len(skipped)} {skipped}")
+          print(f"pg_backup_tests_ran={sorted(pg_ran)}")
+          if missing_pg:
+              print(f"FAIL: Postgres backup tests did not run: {missing_pg}")
+              sys.exit(1)
+          if len(skipped) > 3:
+              print(f"FAIL: {len(skipped)} tests skipped (max 3 allowed): {skipped}")
+              sys.exit(1)
+          print("OK: skip gate passed")
+          PY
+
+  hard-checks:
+    # G21: scripts/hard_checks.py is self-contained (sets its own env,
+    # in-memory SQLite, exits 1 on any failure) and is not collected by
+    # pytest, so it gets its own job instead of a pytest conversion.
+    # Converting it would mean a new test file plus untangling its
+    # module-level env setup from tests/conftest.py — a bigger change
+    # for no extra signal.
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run hard checks
+        run: python scripts/hard_checks.py
+
+  docker:
+    # G13: build the image so a broken Dockerfile / COPY / requirements
+    # install is caught at PR time, not at deploy time. Build only —
+    # no push, no registry credentials.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (no push)
+        run: docker buildx build --load -t memorybridge:ci .

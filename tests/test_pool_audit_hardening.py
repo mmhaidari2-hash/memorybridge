@@ -38,6 +38,7 @@ from app.models import AuditEvent
 from main import app
 from tests.conftest import (
     SERVICE_HEADERS,
+    USE_POSTGRES,
     TestingSessionLocal,
     api_client,  # noqa: F401  (fixture)
     client,
@@ -265,7 +266,14 @@ def test_metrics_exposes_pool_gauges(api_client, monkeypatch):
 
 def test_metrics_without_pool_gauges_for_static_pool(api_client):
     """The in-memory SQLite test engine (StaticPool) has no pool to
-    report; /metrics must stay 200 and simply omit the gauges."""
+    report; /metrics must stay 200 and simply omit the gauges.
+
+    SQLite-only: in PG mode the test engine is a real Postgres
+    QueuePool (size 20), so the gauges are present by design — that
+    case is covered by test_postgres_engine_pool_has_explicit_sizing.
+    """
+    if USE_POSTGRES:
+        pytest.skip("SQLite StaticPool only; PG mode uses a QueuePool")
     response = client.get("/metrics")
     assert response.status_code == 200
     assert "memorybridge_db_pool_size" not in response.text

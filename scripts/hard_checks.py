@@ -115,8 +115,13 @@ def hard_1_cross_tenant_memory_theft():
         headers=ha,
     )
 
-    if r1.status_code != 401:
-        fail("1. Cross-tenant theft", f"expected 401 for foreign user, got {r1.status_code} {r1.text}")
+    # Cross-tenant tokens get the generic 404 ("Memory session not found"),
+    # NOT 401: a foreign token is deliberately indistinguishable from a
+    # nonexistent one (token-oracle defence, routers/memory.py), pinned by
+    # tests/test_cross_tenant_404.py since 1 Dec 2026. The security property
+    # is unchanged — Beta cannot read Alpha's memory.
+    if r1.status_code != 404:
+        fail("1. Cross-tenant theft", f"expected 404 for foreign user, got {r1.status_code} {r1.text}")
     if r2.status_code != 404:
         fail("1. Cross-tenant theft", f"expected 404 for foreign session, got {r2.status_code} {r2.text}")
     if r3.status_code != 200 or r3.json()["summary"] != "SECRET_ALPHA_MEMORY":

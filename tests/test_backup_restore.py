@@ -316,9 +316,18 @@ def test_pg_dump_restore_roundtrip_on_scratch_postgres(tmp_path, monkeypatch):
         assert conn.execute(
             text("SELECT encrypted_content FROM memory_records")
         ).scalar_one() == FAKE_CIPHERTEXT_1
+        # pg_restore_to_scratch brings the DB to the Alembic head: the
+        # version row must be the CURRENT head, not a hardcoded older
+        # revision (this asserted 0009 before migration 0010 landed).
+        from alembic.config import Config
+        from alembic.script import ScriptDirectory
+
+        head = ScriptDirectory.from_config(
+            Config("alembic.ini")
+        ).get_current_head()
         assert conn.execute(
             text("SELECT version_num FROM alembic_version")
-        ).scalar_one() == "0009_api_key_hash_version"
+        ).scalar_one() == head
     # Clean up the scratch DB contents for the next run.
     Base.metadata.drop_all(bind=engine)
 

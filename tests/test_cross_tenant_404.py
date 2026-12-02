@@ -19,10 +19,13 @@ live 500 proves that global uniqueness is still in effect there) — that
 global uniqueness is what makes the upsert collide and the fallback
 raise. The index below reproduces the production schema condition, so
 these tests fail on the unfixed code (500) and pass on the fixed code
-(404). The ``api_client`` fixture drops/recreates all tables per test,
-so the extra index never leaks into other test files.
+(404). The ``api_client`` fixture drops/recreates all tables per test
+in SQLite mode, so the extra index never leaks into other test files;
+in PG mode the reset truncates instead, so the module fixture below
+drops the index when this file finishes.
 """
 
+import pytest
 from sqlalchemy import text
 
 from app.models import User
@@ -39,14 +42,35 @@ GENERIC_NOT_FOUND = "Memory session not found"
 
 
 def _apply_production_user_token_uniqueness():
-    """Mirror production Postgres: user_token_hash globally unique."""
+    """Mirror production Postgres: user_token_hash globally unique.
+
+    IF NOT EXISTS: in PG mode the per-test reset truncates tables but
+    keeps indexes, so the second test in this file would otherwise fail
+    with DuplicateTable. The index is dropped by the module fixture
+    below, so it never leaks into later test files (in SQLite mode the
+    per-test drop_all/create_all already removed it).
+    """
     with engine.begin() as conn:
         conn.execute(
             text(
-                "CREATE UNIQUE INDEX uq_users_token_hash_prod "
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_token_hash_prod "
                 "ON users (user_token_hash)"
             )
         )
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _drop_production_user_token_uniqueness():
+    """Drop the production-mirror index when this module finishes.
+
+    PG mode only needs this: SQLite's per-test drop_all already removes
+    the index, but PG's TRUNCATE reset keeps it — without this teardown
+    it would leak into later files and change store behaviour there
+    (a foreign user_token would collide and 404 instead of 201).
+    """
+    yield
+    with engine.begin() as conn:
+        conn.execute(text("DROP INDEX IF EXISTS uq_users_token_hash_prod"))
 
 
 def _make_tenant_with_memory(slug):
