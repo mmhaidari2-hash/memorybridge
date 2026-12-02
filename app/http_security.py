@@ -27,11 +27,13 @@ from starlette.responses import Response
 #     attributes, so they need NO 'unsafe-inline' allowance.
 #   * The signup form submits via fetch() in an onSubmit handler, never
 #     as a native form POST, so form-action 'none' is safe.
-#   * `window.location.href = data.checkout_url` (Stripe checkout) is a
+#   * `window.location.href = result.checkout_url` (Stripe checkout) is a
 #     top-level JS navigation, not a form submission, so form-action does
-#     not block it. We deliberately do NOT set navigate-to: it is
-#     unsupported in Firefox/Safari and Stripe checkout hosts are
-#     dynamic.
+#     not block it. It fires ONLY from the "Continue to payment" button
+#     after the customer ticks "I have saved my API key" (O-3 (a)
+#     confirm-then-redirect) — never automatically after signup.
+#     We deliberately do NOT set navigate-to: it is unsupported in
+#     Firefox/Safari and Stripe checkout hosts are dynamic.
 #   * No upgrade-insecure-requests: it would rewrite local-dev API calls
 #     to http://localhost:8000 to https and break local development.
 #   * frame-ancestors 'none' matches the existing X-Frame-Options: DENY.

@@ -1,4 +1,5 @@
-"""Redact ``user_token`` values from 422 validation-error bodies.
+"""Redact ``user_token`` and ``session_token`` values from 422
+validation-error bodies.
 
 Round-1 Low, carried over: FastAPI's default ``RequestValidationError``
 handler returns ``exc.errors()`` verbatim, and Pydantic includes the
@@ -10,21 +11,18 @@ submitted value in each error's ``input`` — so a 422 echoed the full
 2. an error on a *sibling* field (e.g. missing ``summary``) carries the
    whole submitted body, token included, as its ``input`` dict.
 
-This module registers a handler that strips ``user_token`` values from
-the error payload before it is sent. It only touches the error body —
-never the request — and it keeps the 422 status and the rest of the
-error shape (``loc`` / ``type`` / ``msg`` / ``ctx``) intact, so
-clients can still tell which field failed and why.
+The same echo applied to ``session_token`` values, so both token
+fields are redacted here. This module registers a handler that strips
+those values from the error payload before it is sent. It only touches
+the error body — never the request — and it keeps the 422 status and
+the rest of the error shape (``loc`` / ``type`` / ``msg`` / ``ctx``)
+intact, so clients can still tell which field failed and why.
 
 Registration (in ``main.py`` — this module deliberately does NOT
 import the app, so the handler is wired explicitly at startup)::
 
     from app.validation_errors import register_validation_error_handler
     register_validation_error_handler(app)
-
-Only ``user_token`` is redacted here. ``session_token`` values are
-also echoed by Pydantic the same way; redacting them is a separate,
-small follow-up if the owner wants it.
 """
 
 from __future__ import annotations
@@ -40,7 +38,7 @@ from fastapi.responses import JSONResponse
 _REDACTED = "[redacted]"
 
 # Field names whose submitted values must never appear in an error body.
-_SENSITIVE_FIELDS = frozenset({"user_token"})
+_SENSITIVE_FIELDS = frozenset({"user_token", "session_token"})
 
 
 def _redact_value(value: Any) -> Any:
@@ -57,11 +55,11 @@ def _redact_value(value: Any) -> Any:
 
 def redact_validation_errors(errors: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return a copy of Pydantic's ``exc.errors()`` with ``user_token``
-    values stripped.
+    and ``session_token`` values stripped.
 
-    Two cases: an error whose ``loc`` ends in ``user_token`` has the
+    Two cases: an error whose ``loc`` ends in a sensitive field has the
     token itself as ``input`` (redact the whole input); any other error
-    may carry the token nested inside its ``input``/``ctx`` (redact
+    may carry a token nested inside its ``input``/``ctx`` (redact
     recursively by field name).
     """
     redacted: list[dict[str, Any]] = []
