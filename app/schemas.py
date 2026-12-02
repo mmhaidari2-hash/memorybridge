@@ -135,9 +135,16 @@ class CheckoutRequest(BaseModel):
 
 
 class CheckoutResponse(BaseModel):
-    checkout_url: str
-    session_id: str
+    # Checkout flow: redirect the customer to checkout_url with session_id.
+    # In-place upgrade flow (action "subscription_modified" / "no_change"):
+    # no Checkout Session exists, so both are None and subscription_id
+    # identifies the modified subscription instead.
+    checkout_url: Optional[str] = None
+    session_id: Optional[str] = None
     plan_code: str
+    subscription_id: Optional[str] = None
+    # "checkout" | "subscription_modified" | "no_change"
+    action: str = "checkout"
 
 
 class AssignPlanRequest(BaseModel):

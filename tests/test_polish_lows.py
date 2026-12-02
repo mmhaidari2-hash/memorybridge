@@ -4,7 +4,8 @@
 (b) the audit-write-failure counter renders at 0 from boot.
 (d) 422 bodies no longer echo the full user_token (handler module;
     registered on the real app by the coordinator — see
-    app/validation_errors.py for the main.py patch).
+    app/validation_errors.py for the main.py patch). Since M1,
+    session_token is redacted the same way.
 
 (c) pagination 422s were inspected and deliberately NOT changed: the
 Pydantic messages are already explicit and field-located
@@ -157,10 +158,12 @@ def test_422_sibling_error_does_not_echo_user_token(redacting_client):
     )
     assert resp.status_code == 422
     assert USER_TOKEN not in resp.text
+    assert "a-valid-session-token-1" not in resp.text
     detail = resp.json()["detail"]
     missing = next(e for e in detail if e["type"] == "missing")
     assert missing["loc"][-1] == "summary"
     assert missing["input"]["user_token"] == "[redacted]"
+    assert missing["input"]["session_token"] == "[redacted]"
 
 
 def test_422_non_sensitive_errors_unchanged(redacting_client):
@@ -193,10 +196,12 @@ def test_redact_validation_errors_unit_level():
     redacted = redact_validation_errors(errors)
     assert redacted[0]["input"] == "[redacted]"
     assert redacted[1]["input"]["user_token"] == "[redacted]"
-    assert redacted[1]["input"]["session_token"] == "x"
+    # M1: session_token is sensitive too — it must be redacted as well.
+    assert redacted[1]["input"]["session_token"] == "[redacted]"
     # The input list is not mutated.
     assert errors[0]["input"] == USER_TOKEN
     assert errors[1]["input"]["user_token"] == USER_TOKEN
+    assert errors[1]["input"]["session_token"] == "x"
 
 
 def test_register_validation_error_handler_returns_app():

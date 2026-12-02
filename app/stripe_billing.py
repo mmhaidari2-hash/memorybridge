@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -21,8 +23,154 @@ from app.models import Plan, StripeWebhookEvent, StripeWebhookInbox, TenantSubsc
 logger = logging.getLogger("memorybridge.stripe")
 
 
+@dataclass(frozen=True)
+class StripeConfigStatus:
+    """Result of the lazy Stripe configuration check.
+
+    ``enabled`` is True only when a secret key is set AND every
+    configured price ID was verified against Stripe (exists, recurring,
+    USD). ``configured`` is True when a secret key is set at all.
+    ``error`` holds the human-readable reason billing is unavailable
+    when Stripe is configured but the check failed; None otherwise.
+    """
+
+    enabled: bool
+    configured: bool
+    error: Optional[str] = None
+
+
+# Cache of validation results, keyed by the exact config that was
+# checked (secret key + both price IDs), so a config change
+# revalidates automatically. Successful checks are cached indefinitely
+# for that config; failures are cached only briefly so a transient
+# Stripe outage does not disable billing forever.
+_VALIDATION_FAILURE_TTL_SECONDS = 60.0
+_validation_cache: Dict[tuple, tuple[StripeConfigStatus, float]] = {}
+
+
+def clear_stripe_validation_cache() -> None:
+    """Drop cached Stripe validation results (tests / config reload)."""
+    _validation_cache.clear()
+
+
+def _validate_price(price_id: str) -> Optional[str]:
+    """Return an error string if the Stripe price is unusable, else None.
+
+    A usable price must exist, be a recurring (subscription) price —
+    not one-time — and be priced in USD. Any Stripe failure (unknown
+    price ID, key/account mismatch, unreachable API) fails closed.
+    """
+    try:
+        price = stripe.Price.retrieve(price_id)
+    except stripe.error.StripeError as exc:
+        message = (
+            f"Stripe price '{price_id}' could not be verified ({exc}). "
+            "Check the price ID and that the Stripe secret key belongs "
+            "to the same Stripe account and mode (test/live) as the price."
+        )
+        logger.error("stripe_config_validation_failed price_id=%s error=%s", price_id, message)
+        return message
+    except Exception as exc:  # fail closed on unexpected client errors
+        message = (
+            f"Stripe price '{price_id}' could not be verified ({exc}). "
+            "Check the Stripe configuration."
+        )
+        logger.error("stripe_config_validation_failed price_id=%s error=%s", price_id, message)
+        return message
+    price_type = getattr(price, "type", None)
+    if price_type != "recurring":
+        message = (
+            f"Stripe price '{price_id}' is a one-time price "
+            f"(type={price_type!r}); paid plans need a recurring price."
+        )
+        logger.error("stripe_config_validation_failed price_id=%s error=%s", price_id, message)
+        return message
+    currency = getattr(price, "currency", None)
+    if currency != "usd":
+        message = (
+            f"Stripe price '{price_id}' is priced in {currency!r}, not USD; "
+            "paid plans are USD-only."
+        )
+        logger.error("stripe_config_validation_failed price_id=%s error=%s", price_id, message)
+        return message
+    return None
+
+
+def _validate_stripe_config_uncached(settings) -> StripeConfigStatus:
+    stripe.api_key = settings.stripe_secret_key
+    price_ids = [
+        price_id
+        for price_id in (settings.stripe_price_starter, settings.stripe_price_growth)
+        if price_id
+    ]
+    if not price_ids:
+        # Keys set but no prices: card checkout cannot work, so billing
+        # is disabled — but this is a configuration gap, not a Stripe
+        # failure, so there is no validation error to report.
+        return StripeConfigStatus(enabled=False, configured=True)
+    for price_id in price_ids:
+        error = _validate_price(price_id)
+        if error is not None:
+            return StripeConfigStatus(enabled=False, configured=True, error=error)
+    logger.info("stripe_config_validated price_ids=%s", ",".join(price_ids))
+    return StripeConfigStatus(enabled=True, configured=True)
+
+
+def validate_stripe_config() -> StripeConfigStatus:
+    """Lazily validate the Stripe configuration, caching the result.
+
+    No keys at all means billing is disabled (not an error — Stripe is
+    optional). With keys set, every configured price ID is verified
+    against Stripe; any failure disables billing (fail closed) until
+    the config changes or a cached failure expires. No network access
+    happens at import time — this runs only when billing is actually
+    consulted (``stripe_enabled()``, ``/v1/billing/config``, checkout).
+    """
+    settings = get_settings()
+    if not settings.stripe_secret_key:
+        return StripeConfigStatus(enabled=False, configured=False)
+
+    cache_key = (
+        settings.stripe_secret_key,
+        settings.stripe_price_starter,
+        settings.stripe_price_growth,
+    )
+    cached = _validation_cache.get(cache_key)
+    if cached is not None:
+        status, checked_at = cached
+        if status.enabled or (time.monotonic() - checked_at) < _VALIDATION_FAILURE_TTL_SECONDS:
+            return status
+
+    status = _validate_stripe_config_uncached(settings)
+    _validation_cache[cache_key] = (status, time.monotonic())
+    return status
+
+
 def stripe_enabled() -> bool:
-    return bool(get_settings().stripe_secret_key)
+    """True only when Stripe is configured AND its prices validate.
+
+    Previously this was just ``bool(secret_key)``, so a wrong price ID,
+    a one-time price, or a key from the wrong Stripe account/mode was
+    silently accepted. Now a configured-but-invalid setup fails closed
+    (disabled) — see ``validate_stripe_config``.
+    """
+    return validate_stripe_config().enabled
+
+
+def require_valid_stripe_config() -> None:
+    """Raise 503 ``billing_not_configured`` if Stripe is configured but invalid.
+
+    Defence in depth for direct ``create_checkout_session`` callers that
+    did not go through the ``stripe_enabled()`` gate. Unconfigured
+    Stripe (no keys) is not an error here — the caller's own presence
+    check reports that case.
+    """
+    status = validate_stripe_config()
+    if status.error is not None:
+        raise HTTPException(
+            status_code=503,
+            detail={"error": "billing_not_configured", "message": status.error},
+        )
 
 
 def _configure() -> None:
@@ -49,6 +197,9 @@ def create_checkout_session(
     idempotency_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     _configure()
+    # Fail closed: a configured-but-invalid Stripe setup (bad price,
+    # one-time/non-USD price, unreachable API) must not reach checkout.
+    require_valid_stripe_config()
     settings = get_settings()
     success = settings.billing_success_url or f"{settings.public_base_url}/billing/success"
     cancel = settings.billing_cancel_url or f"{settings.public_base_url}/billing/cancel"
@@ -92,6 +243,160 @@ def create_checkout_session(
             detail="Payment gateway temporarily unavailable. Please try again later.",
         ) from None
     return {"checkout_url": session.url, "session_id": session.id}
+
+
+# Subscription statuses whose live subscription can be repriced in place.
+# Anything else (canceled / past_due / unpaid / incomplete / ...) cannot be
+# modified safely, so the caller falls back to the Checkout Session flow,
+# which creates a fresh subscription.
+MODIFIABLE_SUBSCRIPTION_STATUSES = frozenset({"active", "trialing"})
+
+
+def _subscription_item_id(subscription: Dict[str, Any]) -> Optional[str]:
+    items = (subscription.get("items") or {}).get("data") or []
+    if len(items) != 1:
+        return None
+    return items[0].get("id")
+
+
+def modify_subscription_in_place(
+    *,
+    tenant_id: str,
+    tenant_slug: str,
+    plan_code: str,
+    stripe_price_id: str,
+    stripe_subscription_id: str,
+) -> Optional[Dict[str, Any]]:
+    """Reprice an existing Stripe subscription in place (O-2 policy (a)).
+
+    A tenant with a live subscription is NEVER sent through Checkout again:
+    the existing subscription is modified to the new price with proration
+    (``proration_behavior="create_prorations"``), so the customer is never
+    double-charged monthly.
+
+    Returns ``{"action": "subscription_modified", ...}`` after a successful
+    modify, or ``{"action": "no_change", ...}`` when the subscription is
+    already on the requested price (no Stripe write is made). Returns
+    ``None`` when the stored subscription cannot be modified in place
+    (canceled / past_due / ...) — the caller then falls back to the normal
+    Checkout Session flow, which creates a fresh subscription.
+
+    Fail-closed cases (HTTPException, no second subscription is created):
+    the stored subscription id is stale / missing in Stripe (503
+    ``stale_subscription``), the subscription has zero or several items so
+    the item to replace is ambiguous (503 ``unexpected_subscription_items``),
+    or Stripe is unreachable (502).
+    """
+    _configure()
+
+    try:
+        current = stripe.Subscription.retrieve(stripe_subscription_id)
+    except stripe.error.InvalidRequestError as exc:
+        if getattr(exc, "code", None) == "resource_missing" or (
+            "No such subscription" in str(exc)
+        ):
+            logger.warning(
+                "stripe_subscription_stale tenant_id=%s subscription_id=%s",
+                tenant_id,
+                stripe_subscription_id,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "error": "stale_subscription",
+                    "message": (
+                        "The stored subscription no longer exists in Stripe. "
+                        "Ask an admin to re-link billing before changing plan."
+                    ),
+                },
+            ) from None
+        logger.exception(
+            "stripe_subscription_retrieve_failed tenant_id=%s subscription_id=%s",
+            tenant_id,
+            stripe_subscription_id,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Payment gateway temporarily unavailable. Please try again later.",
+        ) from None
+    except stripe.error.StripeError:
+        logger.exception(
+            "stripe_subscription_retrieve_failed tenant_id=%s subscription_id=%s",
+            tenant_id,
+            stripe_subscription_id,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Payment gateway temporarily unavailable. Please try again later.",
+        ) from None
+
+    status = current.get("status")
+    if status not in MODIFIABLE_SUBSCRIPTION_STATUSES:
+        # Canceled / past_due / unpaid / incomplete: a fresh Checkout is the
+        # safe path — modifying a dead subscription cannot revive billing.
+        logger.info(
+            "stripe_subscription_not_modifiable tenant_id=%s subscription_id=%s status=%s",
+            tenant_id,
+            stripe_subscription_id,
+            status,
+        )
+        return None
+
+    current_price_id = _price_id_from_subscription(current)
+    if current_price_id == stripe_price_id:
+        return {
+            "action": "no_change",
+            "subscription_id": current.get("id") or stripe_subscription_id,
+            "status": status,
+        }
+
+    item_id = _subscription_item_id(current)
+    if not item_id:
+        logger.warning(
+            "stripe_subscription_unexpected_items tenant_id=%s subscription_id=%s",
+            tenant_id,
+            stripe_subscription_id,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "unexpected_subscription_items",
+                "message": (
+                    "The stored subscription does not have exactly one item, "
+                    "so it cannot be repriced safely. Ask an admin to fix billing."
+                ),
+            },
+        ) from None
+
+    try:
+        updated = stripe.Subscription.modify(
+            stripe_subscription_id,
+            items=[{"id": item_id, "price": stripe_price_id}],
+            proration_behavior="create_prorations",
+            metadata={
+                "tenant_id": tenant_id,
+                "tenant_slug": tenant_slug,
+                "plan_code": plan_code,
+            },
+        )
+    except stripe.error.StripeError:
+        logger.exception(
+            "stripe_subscription_modify_failed tenant_id=%s subscription_id=%s plan_code=%s",
+            tenant_id,
+            stripe_subscription_id,
+            plan_code,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Payment gateway temporarily unavailable. Please try again later.",
+        ) from None
+
+    return {
+        "action": "subscription_modified",
+        "subscription_id": updated.get("id") or stripe_subscription_id,
+        "status": updated.get("status") or status,
+        "current_period_end": updated.get("current_period_end"),
+    }
 
 
 def construct_webhook_event(request_body: bytes, signature: str):

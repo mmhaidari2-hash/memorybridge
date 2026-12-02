@@ -49,6 +49,30 @@ RESERVED_SLUGS = frozenset(
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _billing_unavailable_error(*, not_configured_message: str) -> HTTPException:
+    """503 for card checkout when billing is off.
+
+    Distinguishes "not configured" (no keys / no price — the historic
+    ``card_payments_not_configured``) from "configured but invalid"
+    (bad price, one-time/non-USD price, Stripe unreachable —
+    ``billing_not_configured`` carrying the validation reason), so a
+    misconfiguration is never silently accepted.
+    """
+    error = stripe_billing.validate_stripe_config().error
+    if error is not None:
+        return HTTPException(
+            status_code=503,
+            detail={"error": "billing_not_configured", "message": error},
+        )
+    return HTTPException(
+        status_code=503,
+        detail={
+            "error": "card_payments_not_configured",
+            "message": not_configured_message,
+        },
+    )
+
+
 @router.get("/billing/config", response_model=BillingConfigResponse)
 def billing_config():
     settings = get_settings()
@@ -120,12 +144,8 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
                 else settings.stripe_price_growth
             )
             if not stripe_billing.stripe_enabled() or not price_id:
-                raise HTTPException(
-                    status_code=503,
-                    detail={
-                        "error": "card_payments_not_configured",
-                        "message": "Card checkout is not configured yet. Choose Free, or ask an admin to assign a paid plan offline.",
-                    },
+                raise _billing_unavailable_error(
+                    not_configured_message="Card checkout is not configured yet. Choose Free, or ask an admin to assign a paid plan offline."
                 )
             session = stripe_billing.create_checkout_session(
                 tenant_id=tenant_id,
@@ -218,16 +238,52 @@ def create_checkout(
 ):
     plan = get_plan_by_code(db, payload.plan_code)
     if not plan.stripe_price_id or not stripe_billing.stripe_enabled():
-        raise HTTPException(
-            status_code=503,
-            detail={
-                "error": "card_payments_not_configured",
-                "message": f"Plan '{plan.code}' card checkout is not configured.",
-            },
+        raise _billing_unavailable_error(
+            not_configured_message=f"Plan '{plan.code}' card checkout is not configured."
         )
 
     sub = ensure_subscription(db, auth.tenant_id)
     tenant = db.query(Tenant).filter(Tenant.id == auth.tenant_id).one()
+
+    # O-2 policy (a): a tenant with a live Stripe subscription is repriced
+    # in place (modify + proration) — never sent through Checkout again, so
+    # no customer is ever double-charged monthly. modify_subscription_in_place
+    # returns None when the stored subscription cannot be modified
+    # (canceled / past_due / ...); only then do we fall through to Checkout,
+    # which creates a fresh subscription. A stale stored subscription id
+    # raises 503 there instead of creating a second subscription blindly.
+    if sub.stripe_subscription_id:
+        modified = stripe_billing.modify_subscription_in_place(
+            tenant_id=auth.tenant_id,
+            tenant_slug=tenant.slug,
+            plan_code=plan.code,
+            stripe_price_id=plan.stripe_price_id,
+            stripe_subscription_id=sub.stripe_subscription_id,
+        )
+        if modified is not None:
+            record_audit(
+                db,
+                tenant_id=auth.tenant_id,
+                actor_type="service_key",
+                actor_id=auth.key_id or auth.key_prefix,
+                action=(
+                    "billing.subscription_modified"
+                    if modified["action"] == "subscription_modified"
+                    else "billing.checkout_no_change"
+                ),
+                outcome="success",
+                resource_type="plan",
+                resource_id=plan.code,
+                request_id=request.headers.get("X-Request-ID"),
+            )
+            return CheckoutResponse(
+                checkout_url=None,
+                session_id=None,
+                plan_code=plan.code,
+                subscription_id=modified["subscription_id"],
+                action=modified["action"],
+            )
+
     session = stripe_billing.create_checkout_session(
         tenant_id=auth.tenant_id,
         tenant_slug=tenant.slug,
@@ -253,6 +309,7 @@ def create_checkout(
         checkout_url=session["checkout_url"],
         session_id=session["session_id"],
         plan_code=plan.code,
+        action="checkout",
     )
 
 
