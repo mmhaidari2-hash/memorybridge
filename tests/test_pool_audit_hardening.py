@@ -20,6 +20,7 @@ Q4 — ``/metrics`` must expose the pool status as gauges.
 """
 
 import os
+import re
 import tempfile
 import time
 
@@ -150,8 +151,18 @@ def test_audit_write_failure_does_not_block_or_fail_response(api_client, monkeyp
         assert rows[0].resource_type == "memory"
         assert rows[0].actor_type == "service_key"
 
-    # Nothing was permanently lost, so the failure counter stays silent.
-    assert "memorybridge_audit_write_failures_total" not in metrics.render_prometheus()
+    # Nothing was permanently lost, so the failure counter stays at 0.
+    # (Polish Low (b), 1 Dec 2026: the counter is seeded at 0 at startup,
+    # so it is visible in /metrics from boot — "silent" now means a 0
+    # value, not an absent series. This assertion was updated from
+    # `not in render` to an explicit == 0 check for that reason; it
+    # still fails if any row is permanently lost.)
+    rendered = metrics.render_prometheus()
+    match = re.search(
+        r"memorybridge_audit_write_failures_total (\d+(?:\.\d+)?)", rendered
+    )
+    assert match is not None, rendered
+    assert float(match.group(1)) == 0.0
 
 
 def test_audit_rows_land_in_normal_flow(api_client):

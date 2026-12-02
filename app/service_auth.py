@@ -26,6 +26,20 @@ from app.bootstrap import ensure_default_tenant
 security_logger = logging.getLogger("memorybridge.security")
 
 
+# F-R2-8 (polish, 1 Dec 2026): GET /v1/billing/status is read-only and
+# cheap, but it shares verify_service_api_key with the memory routes, so
+# the tenant rate limiter locked a rate-limited customer out of checking
+# their own usage until the window cleared. Exempt just this path from
+# the tenant (success-path) limiter. The failed-auth bucket (S3) still
+# applies on this route — a bad key here still counts toward it — and
+# authentication itself is unchanged (401 for a bad/missing key).
+_RATE_LIMIT_EXEMPT_PATHS = frozenset({"/v1/billing/status"})
+
+
+def _tenant_rate_limit_exempt(request: Request) -> bool:
+    return request.url.path.rstrip("/") in _RATE_LIMIT_EXEMPT_PATHS
+
+
 def _audit_or_log_auth_failure(
     db: Session,
     *,
@@ -170,7 +184,8 @@ def verify_service_api_key(
             )
             raise HTTPException(status_code=403, detail="Tenant is not active")
 
-        rate_limiter.check(supplied_hash)
+        if not _tenant_rate_limit_exempt(request):
+            rate_limiter.check(supplied_hash)
         db_key.last_used_at = utc_now()
         db.add(db_key)
         db.commit()
@@ -221,7 +236,8 @@ def verify_service_api_key(
         )
         raise HTTPException(status_code=403, detail="Tenant is not active")
 
-    rate_limiter.check(supplied_hash)
+    if not _tenant_rate_limit_exempt(request):
+        rate_limiter.check(supplied_hash)
     ctx = AuthContext(
         tenant_id=tenant.id,
         tenant_slug=tenant.slug,
