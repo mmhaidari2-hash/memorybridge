@@ -154,6 +154,40 @@ def _audit(
     metrics.incr("memorybridge_requests_total", action=action, outcome=outcome)
 
 
+def _enforce_and_meter_audited(
+    db: Session,
+    auth: AuthContext,
+    request: Request,
+    *,
+    action: str,
+    creating_memory: bool = False,
+) -> None:
+    """enforce_and_meter + failed-outcome audit for 402 rejections (402-AUDIT).
+
+    A 402 means the quota/subscription check refused the op before any
+    business write happened, so the failure is audited (outcome = the
+    402 error code from the exception detail, e.g.
+    ``ops_quota_exceeded``) and the exception re-raised unchanged —
+    same status, same body, same metering semantics (a refused op
+    burns no quota: the increment happens only after all checks pass).
+    The audit write is autonomous (``record_audit`` enqueues to the
+    background worker), so it survives the caller transaction being
+    discarded. Non-402 HTTPExceptions (e.g. the 403
+    ``tenant_not_active``) are re-raised without an audit row — out of
+    scope for this piece.
+    """
+    try:
+        enforce_and_meter(db, auth.tenant_id, creating_memory=creating_memory)
+    except HTTPException as exc:
+        if exc.status_code == 402:
+            detail = exc.detail if isinstance(exc.detail, dict) else {}
+            outcome = detail.get("error") or "quota_exceeded"
+            # No resource_id: at the metering call site the session has
+            # not been resolved yet (and on store it does not exist yet).
+            _audit(db, auth, request, action=action, outcome=outcome)
+        raise
+
+
 def _resolve_user_for_read(
     db: Session,
     auth: AuthContext,
@@ -360,7 +394,7 @@ def store_memory(
                 detail="Idempotency key reused with a different payload",
             ) from None
 
-    enforce_and_meter(db, auth.tenant_id, creating_memory=True)
+    _enforce_and_meter_audited(db, auth, request, action="memory.store", creating_memory=True)
     if user is None:
         user = get_user(db, auth.tenant_id, payload.user_token)
     if session_token is None:
@@ -425,7 +459,7 @@ def recall_memory(
     auth: AuthContext = Depends(verify_service_api_key),
 ):
     rate_limiter.check(f"api:{auth.tenant_id}")
-    enforce_and_meter(db, auth.tenant_id)
+    _enforce_and_meter_audited(db, auth, request, action="memory.recall")
     user = _resolve_user_for_read(
         db, auth, request, action="memory.recall", user_token=payload.user_token
     )
@@ -466,7 +500,7 @@ def update_memory(
     if payload.summary is None and payload.stage is None:
         raise HTTPException(status_code=400, detail="Nothing to update")
 
-    enforce_and_meter(db, auth.tenant_id)
+    _enforce_and_meter_audited(db, auth, request, action="memory.update")
     user = _resolve_user_for_read(
         db, auth, request, action="memory.update", user_token=payload.user_token
     )
