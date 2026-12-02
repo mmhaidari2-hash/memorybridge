@@ -57,9 +57,21 @@ def _pool_gauge_lines() -> List[str]:
 
 
 class MetricsRegistry:
+    # Audit-write-failure counter key. Seeded at 0 in __init__ (and
+    # re-seeded by reset()) so the series is visible in /metrics from
+    # boot, before the first failure — an alert on
+    # memorybridge_audit_write_failures_total > 0 cannot be written
+    # against a series that does not exist yet (F-R2 Low, polish
+    # 1 Dec 2026). A 0 value still means "nothing permanently lost".
+    _AUDIT_FAILURES_KEY: Tuple[str, Tuple[Tuple[str, str], ...]] = (
+        "memorybridge_audit_write_failures_total",
+        (),
+    )
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._counters: Dict[Tuple[str, Tuple[Tuple[str, str], ...]], float] = defaultdict(float)
+        self._counters[self._AUDIT_FAILURES_KEY] = 0.0
         # Live gauges: name -> (callable returning the value, HELP text).
         # Callables are read at render time, so a gauge always reports the
         # current value without a write on every state change.
@@ -84,9 +96,13 @@ class MetricsRegistry:
         state. A test that deliberately creates counted audit losses
         calls this to restore the shared, process-global registry, so a
         later test can still assert its own scenario stays silent.
+        The audit-failure counter is re-seeded at 0: the series stays
+        visible in /metrics after a reset, and "silent" means a 0 value,
+        not an absent series.
         """
         with self._lock:
             self._counters.clear()
+            self._counters[self._AUDIT_FAILURES_KEY] = 0.0
 
     def render_prometheus(self) -> str:
         lines = [
@@ -95,11 +111,16 @@ class MetricsRegistry:
         ]
         with self._lock:
             items = sorted(self._counters.items(), key=lambda item: (item[0][0], item[0][1]))
-            if any(name == "memorybridge_audit_write_failures_total" for (name, _), _ in items):
-                lines.append(
-                    "# HELP memorybridge_audit_write_failures_total Audit rows permanently lost after retries (queue full, retry exhausted, or still queued when the shutdown drain timed out)."
-                )
-                lines.append("# TYPE memorybridge_audit_write_failures_total counter")
+            # Belt-and-braces for the 0-seed above: if a caller ever
+            # clears the registry without re-seeding, render the series
+            # at 0 rather than hiding it until the first failure.
+            if not any(name == "memorybridge_audit_write_failures_total" for (name, _), _ in items):
+                items.append((self._AUDIT_FAILURES_KEY, 0.0))
+                items.sort(key=lambda item: (item[0][0], item[0][1]))
+            lines.append(
+                "# HELP memorybridge_audit_write_failures_total Audit rows permanently lost after retries (queue full, retry exhausted, or still queued when the shutdown drain timed out)."
+            )
+            lines.append("# TYPE memorybridge_audit_write_failures_total counter")
             for (name, label_items), value in items:
                 if label_items:
                     label_str = ",".join(f'{k}="{v}"' for k, v in label_items)

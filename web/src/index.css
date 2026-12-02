@@ -523,6 +523,28 @@ input, select { font-family: inherit; }
 .audit-table tr:last-child td { border-bottom: 0; }
 .audit-table td code { color: var(--cyan-soft); }
 .audit-table-wrap .panel-label { padding: 0 18px 14px; }
+
+/* M3 scroll hint (see ScrollHint in App.tsx): the host is positioned so the
+   chip + fade sit over the scrollable child's right edge. The inner scroll
+   div is the element that actually scrolls (at <=768px the audit table is
+   560px min-width inside it); the chip lives on the host so it never
+   scrolls away. Shown only while content overflows — React renders the
+   chip/fade only then, so at widths where everything fits there is no
+   trace of them. */
+.scroll-hint-host { position: relative; }
+.scroll-hint-scroll { min-width: 0; }
+.scroll-hint {
+  position: absolute; top: 10px; right: 10px; z-index: 2;
+  pointer-events: none; font-size: 0.75rem; font-weight: 700; white-space: nowrap;
+  color: var(--text); background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.45); border-radius: 999px;
+  padding: 4px 10px;
+}
+.scroll-hint-fade {
+  position: absolute; top: 0; bottom: 0; right: 0; width: 64px; z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(2, 6, 23, 0), rgba(2, 6, 23, 0.75));
+}
 .audit-status { font-family: var(--mono); font-size: 0.8rem; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
 .audit-status.ok { color: var(--green); background: rgba(52, 211, 153, 0.12); }
 .audit-status.err { color: var(--red); background: rgba(248, 113, 113, 0.12); }
@@ -852,7 +874,10 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
      amber card's right edge. On small screens it goes full-width under the
      text and its label wraps to two lines. Desktop untouched. */
   .sample-badge-row .btn { flex: 1 1 100%; white-space: normal; text-align: center; line-height: 1.4; }
-  .audit-table-wrap { overflow-x: auto; }
+  /* M3: the inner .scroll-hint-scroll div scrolls; the wrap itself stays
+     overflow:hidden so it remains the positioning host for the scroll hint
+     (a hint inside a scrolling box would scroll away with the content). */
+  .audit-table-wrap .scroll-hint-scroll { overflow-x: auto; }
   .audit-table { min-width: 560px; }
   .footer-grid { grid-template-columns: minmax(0, 1fr); }
 }

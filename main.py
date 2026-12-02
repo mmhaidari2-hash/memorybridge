@@ -18,6 +18,7 @@ from app.http_security import SecurityHeadersMiddleware
 from app.metrics import metrics
 from app.observability import RequestLoggingMiddleware
 from app.request_limits import RequestSizeLimitMiddleware
+from app.validation_errors import register_validation_error_handler
 from routers import admin, auth, billing, memory
 
 logger = logging.getLogger("memorybridge.boot")
@@ -26,6 +27,22 @@ logger = logging.getLogger("memorybridge.boot")
 get_settings()
 
 WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
+
+# M5 polish (hard-test round 2, F-R2-5): public page URLs listed in
+# /sitemap.xml — the SPA pages plus the API docs. Kept in one place so
+# the sitemap and its test cannot drift apart.
+SITEMAP_PAGE_PATHS = (
+    "/",
+    "/terms",
+    "/privacy",
+    "/security",
+    "/status",
+    "/quickstart",
+    "/dashboard",
+    "/signin",
+    "/login",
+    "/docs",
+)
 
 
 def _background_schema_repair() -> None:
@@ -61,6 +78,12 @@ app = FastAPI(
     lifespan=lifespan,
 )
 _settings = get_settings()
+
+# Polish LOW (d): strip user_token values from 422 validation-error
+# bodies (app/validation_errors.py). Registered here, not inside the
+# module, so the app object stays the single wiring point.
+register_validation_error_handler(app)
+
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(RequestSizeLimitMiddleware)
@@ -159,6 +182,67 @@ if WEB_DIST.exists():
     @app.get("/billing/cancel")
     def billing_cancel_page():
         return _spa_index()
+
+    # --- M5 polish (hard-test round 2, F-R2-5) ---
+    # The SPA's legal/status pages existed only as hash-views (#/terms
+    # etc.), so a direct GET on the pathname 404'd. These routes serve
+    # the same SPA shell as / and /billing/*; the in-SPA router renders
+    # the page. robots.txt / sitemap.xml get real files instead of the
+    # SPA shell — serving HTML for them would be wrong for crawlers.
+    # No existing route is shadowed: every path here is new, and unknown
+    # paths still 404 with {"detail": "Not Found"}.
+
+    @app.get("/terms")
+    def terms_page():
+        return _spa_index()
+
+    @app.get("/privacy")
+    def privacy_page():
+        return _spa_index()
+
+    @app.get("/security")
+    def security_page():
+        return _spa_index()
+
+    @app.get("/status")
+    def status_page():
+        return _spa_index()
+
+    @app.get("/quickstart")
+    def quickstart_page():
+        return _spa_index()
+
+    @app.get("/dashboard")
+    def dashboard_page():
+        return _spa_index()
+
+    @app.get("/signin")
+    def signin_page():
+        return _spa_index()
+
+    @app.get("/login")
+    def login_page():
+        return _spa_index()
+
+    @app.get("/robots.txt")
+    def robots_txt():
+        return PlainTextResponse(
+            "User-agent: *\nAllow: /\n\nSitemap: /sitemap.xml\n",
+            media_type="text/plain",
+        )
+
+    @app.get("/sitemap.xml")
+    def sitemap_xml(request: Request):
+        base = str(request.base_url).rstrip("/")
+        urls = "".join(
+            f"  <url><loc>{base}{path}</loc></url>\n" for path in SITEMAP_PAGE_PATHS
+        )
+        body = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{urls}</urlset>\n"
+        )
+        return Response(content=body, media_type="application/xml")
 
     @app.get("/favicon.svg")
     def favicon():

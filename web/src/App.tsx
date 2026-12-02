@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { apiUrl } from "./api";
 
@@ -143,6 +143,21 @@ const TS_SNIPPET = [
   "const memory = await res.json();",
   '// { session_token: "sess_…", stage: "onboarding",',
   '//   summary: "Prefers Farsi docs." }',
+  "",
+  "// 3. Recall it",
+  "const recallRes = await fetch(`${MB_URL}/v1/memory/recall`, {",
+  '  method: "POST",',
+  "  headers: {",
+  '    "Content-Type": "application/json",',
+  '    "X-MemoryBridge-Key": MB_KEY,',
+  "  },",
+  "  body: JSON.stringify({",
+  "    user_token: token,",
+  "    session_token: memory.session_token,",
+  "  }),",
+  "});",
+  "const recalled = await recallRes.json();",
+  "console.log(recalled.summary);",
 ];
 
 const CURL_SNIPPET = [
@@ -453,6 +468,51 @@ function HealthCheck() {
 }
 
 /* ---------------- API Quickstart: Python / TypeScript / cURL ---------------- */
+/* M3 scroll hint — a "Scroll →" chip + fade edge that appears ONLY while
+   the wrapped content actually overflows its box (audit table at 320/390,
+   long code lines) and hides once the user has scrolled to the end. At
+   widths where everything fits (768/1440) nothing renders. The host wraps
+   exactly one scrollable child (the audit table's inner scroll div, or a
+   <pre>); the hint lives on the host, not inside the scroller, so it never
+   scrolls away with the content. */
+function ScrollHint({ className, children }: { className?: string; children: ReactNode }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const scroller = host.firstElementChild as HTMLElement | null;
+    if (!scroller) return;
+    const update = () => {
+      setOverflows(scroller.scrollWidth > scroller.clientWidth + 1);
+      setAtEnd(scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 4);
+    };
+    update();
+    scroller.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(scroller);
+    ro.observe(host);
+    return () => {
+      scroller.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+
+  return (
+    <div ref={hostRef} className={className ? `scroll-hint-host ${className}` : "scroll-hint-host"}>
+      {children}
+      {overflows && !atEnd && (
+        <>
+          <span className="scroll-hint-fade" aria-hidden="true" />
+          <span className="scroll-hint" aria-hidden="true">Scroll →</span>
+        </>
+      )}
+    </div>
+  );
+}
+
 function QuickstartTabs() {
   const [tab, setTab] = useState<"python" | "typescript" | "curl">("python");
   const [copied, setCopied] = useState(false);
@@ -485,11 +545,13 @@ function QuickstartTabs() {
           {copied ? "Copied ✓" : "Copy"}
         </button>
       </div>
-      <pre className="code-body">
-        {lines.map((line, i) => (
-          <div key={i}>{line === "" ? " " : highlight(line, `l${i}`)}</div>
-        ))}
-      </pre>
+      <ScrollHint>
+        <pre className="code-body">
+          {lines.map((line, i) => (
+            <div key={i}>{line === "" ? " " : highlight(line, `l${i}`)}</div>
+          ))}
+        </pre>
+      </ScrollHint>
       <p className="code-note">
         The Python client is <a href={CLIENT_URL}>memorybridge_client.py in the repo</a> — copy it
         into your project. There is no published <code>memorybridge</code> package.
@@ -549,7 +611,9 @@ function PayloadInspector() {
           {copied ? "Copied ✓" : "Copy"}
         </button>
       </div>
-      <pre className="payload-body">{view === "request" ? op.request : op.response}</pre>
+      <ScrollHint>
+        <pre className="payload-body">{view === "request" ? op.request : op.response}</pre>
+      </ScrollHint>
       <p className="payload-note">{op.note}</p>
     </div>
   );
@@ -798,12 +862,21 @@ function DashboardDiagram() {
 
 type InfoPageId = "terms" | "privacy" | "security" | "status";
 
-function pageFromHash(): InfoPageId | null {
-  const h = typeof window !== "undefined" ? window.location.hash : "";
+function pageFromLocation(): InfoPageId | null {
+  if (typeof window === "undefined") return null;
+  const h = window.location.hash;
   if (h === "#/terms") return "terms";
   if (h === "#/privacy") return "privacy";
   if (h === "#/security") return "security";
   if (h === "#/status") return "status";
+  // Real pathnames too: the server serves the SPA at these paths (SPA
+  // fallback), so /terms etc. are shareable/bookmarkable URLs, not only
+  // hash-views. A trailing slash is ignored.
+  const p = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (p === "/terms") return "terms";
+  if (p === "/privacy") return "privacy";
+  if (p === "/security") return "security";
+  if (p === "/status") return "status";
   return null;
 }
 
@@ -816,12 +889,12 @@ function InfoSection({ title, children }: { title: string; children: ReactNode }
   );
 }
 
-/* ---------------- Legal / status pages (hash-routed, web-only) ----------------
-   The server has no catch-all route for /terms etc. (main.py serves only
-   /, /billing/*, /favicon.svg), so these pages live at #/terms, #/privacy,
-   #/security and #/status. Every page states its real status; the legal
-   pages are short drafts pending legal review — no invented guarantees,
-   no certifications, no uptime percentage. */
+/* ---------------- Legal / status pages (hash- and path-routed, web-only) ----------------
+   These pages live at BOTH /terms and #/terms (same for privacy, security,
+   status): the server serves the SPA at the real paths and the client reads
+   window.location.pathname as well as the hash. Every page states its real
+   status; the legal pages are short drafts pending legal review — no invented
+   guarantees, no certifications, no uptime percentage. */
 function InfoPage({ page }: { page: InfoPageId }) {
   const titles: Record<InfoPageId, { kicker: string; title: string; draft: boolean }> = {
     terms: { kicker: "Legal", title: "Terms of Service", draft: true },
@@ -1049,12 +1122,12 @@ function InfoPage({ page }: { page: InfoPageId }) {
 
 export default function App() {
   const [info, setInfo] = useState<InfoPageId | null>(() =>
-    typeof window !== "undefined" ? pageFromHash() : null,
+    typeof window !== "undefined" ? pageFromLocation() : null,
   );
 
   useEffect(() => {
     function onHash() {
-      const p = pageFromHash();
+      const p = pageFromLocation();
       setInfo(p);
       if (p) {
         window.scrollTo(0, 0);
@@ -1072,7 +1145,13 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const path = typeof window !== "undefined" ? window.location.pathname : "/";
+  // Real pathnames: the server serves the SPA at these paths (SPA fallback),
+  // so a direct visit / shared link lands on the right view. Hash routing
+  // (#/terms etc.) keeps working exactly as before.
+  const path =
+    typeof window !== "undefined"
+      ? window.location.pathname.replace(/\/+$/, "") || "/"
+      : "/";
   if (path === "/billing/success") {
     return <BillingResult kind="success" />;
   }
@@ -1081,6 +1160,15 @@ export default function App() {
   }
   if (info) {
     return <InfoPage page={info} />;
+  }
+  if (path === "/quickstart") {
+    return <Landing scrollToId="quickstart" />;
+  }
+  if (path === "/dashboard") {
+    return <Landing scrollToId="dashboard" />;
+  }
+  if (path === "/signin" || path === "/login") {
+    return <Landing initialSheet="signin" />;
   }
   return <Landing />;
 }
@@ -1114,10 +1202,16 @@ function BillingResult({ kind }: { kind: "success" | "cancel" }) {
 
 type SheetKind = "signup" | "compare" | "api" | "signin" | null;
 
-function Landing() {
+function Landing({
+  initialSheet = null,
+  scrollToId = null,
+}: {
+  initialSheet?: SheetKind;
+  scrollToId?: string | null;
+}) {
   const [activePlan, setActivePlan] = useState<PlanId>("starter");
   const [stripeEnabled, setStripeEnabled] = useState(false);
-  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [sheet, setSheet] = useState<SheetKind>(initialSheet);
   const [company, setCompany] = useState("");
   const [slug, setSlug] = useState("");
   const [email, setEmail] = useState("");
@@ -1131,8 +1225,16 @@ function Landing() {
   const [navActive, setNavActive] = useState("");
   const [dashNav, setDashNav] = useState("Overview");
 
-  useEffect(() => {
+  /* Reveal flash fix: the .js class hides .reveal elements until the
+     observer shows them. Adding it in useEffect ran AFTER the first paint,
+     so the page flashed visible → faded out → faded back in on load. A
+     layout effect runs before paint, so the first paint is already the
+     hidden state and the reveal only ever fades in. */
+  useLayoutEffect(() => {
     document.documentElement.classList.add("js");
+  }, []);
+
+  useEffect(() => {
     const els = Array.from(document.querySelectorAll(".reveal"));
     const obs = new IntersectionObserver(
       (entries) => {
@@ -1148,6 +1250,17 @@ function Landing() {
     els.forEach((el) => obs.observe(el));
     return () => obs.disconnect();
   }, []);
+
+  /* Pathname deep-link: /quickstart and /dashboard land on the landing page
+     scrolled to that section (the server serves the SPA at the real path). */
+  useEffect(() => {
+    if (!scrollToId) return;
+    const t = window.setTimeout(
+      () => document.getElementById(scrollToId)?.scrollIntoView(),
+      60,
+    );
+    return () => window.clearTimeout(t);
+  }, [scrollToId]);
 
   useEffect(() => {
     fetch(apiUrl("/v1/billing/config"))
@@ -1437,31 +1550,33 @@ function Landing() {
               Every store, recall, update, delete and list writes an audit_events row — actor,
               action, outcome, resource, request-id. Sample data — product preview.
             </p>
-            <div className="audit-table-wrap reveal">
-              <table className="audit-table">
-                <thead>
-                  <tr>
-                    <th>Timestamp</th>
-                    <th>Action</th>
-                    <th>Status</th>
-                    <th>AES-256 key</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {AUDIT_ROWS.map((r) => (
-                    <tr key={r.ts + r.action}>
-                      <td className="mono">{r.ts}</td>
-                      <td><code>{r.action}</code></td>
-                      <td>
-                        <span className={`audit-status ${r.outcome === "success" ? "ok" : "err"}`}>{r.outcome}</span>
-                      </td>
-                      <td className="mono">{r.key}</td>
+            <ScrollHint className="audit-table-wrap reveal">
+              <div className="scroll-hint-scroll">
+                <table className="audit-table">
+                  <thead>
+                    <tr>
+                      <th>Timestamp</th>
+                      <th>Action</th>
+                      <th>Status</th>
+                      <th>AES-256 key</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {AUDIT_ROWS.map((r) => (
+                      <tr key={r.ts + r.action}>
+                        <td className="mono">{r.ts}</td>
+                        <td><code>{r.action}</code></td>
+                        <td>
+                          <span className={`audit-status ${r.outcome === "success" ? "ok" : "err"}`}>{r.outcome}</span>
+                        </td>
+                        <td className="mono">{r.key}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <p className="panel-label">Sample data — product preview · real action names and outcomes</p>
-            </div>
+            </ScrollHint>
           </div>
         </section>
 
@@ -1555,23 +1670,25 @@ function Landing() {
                       ⚠ Sample data — illustrative only. These inspector rows are invented
                       examples, not real sessions.
                     </p>
-                    <div className="audit-table-wrap">
-                      <table className="audit-table">
-                        <thead>
-                          <tr><th>Session / Identity</th><th>Type</th><th>Status</th><th>Timestamp</th></tr>
-                        </thead>
-                        <tbody>
-                          {INSPECTOR_ROWS.map((row, i) => (
-                            <tr key={i}>
-                              <td><code>{row.session}</code></td>
-                              <td>{row.type}</td>
-                              <td><span className="audit-status ok">{row.status}</span></td>
-                              <td className="mono-dim">{row.time}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <ScrollHint className="audit-table-wrap">
+                      <div className="scroll-hint-scroll">
+                        <table className="audit-table">
+                          <thead>
+                            <tr><th>Session / Identity</th><th>Type</th><th>Status</th><th>Timestamp</th></tr>
+                          </thead>
+                          <tbody>
+                            {INSPECTOR_ROWS.map((row, i) => (
+                              <tr key={i}>
+                                <td><code>{row.session}</code></td>
+                                <td>{row.type}</td>
+                                <td><span className="audit-status ok">{row.status}</span></td>
+                                <td className="mono-dim">{row.time}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </ScrollHint>
                     <div className="inspector-row">
                       <span>Active session</span>
                       <code>sess_9f2c…e71a</code>
@@ -1609,7 +1726,7 @@ function Landing() {
         <section className="section" id="quickstart">
           <div className="wrap">
             <p className="kicker reveal">Quick Start</p>
-            <h2 className="reveal">Zero-Configuration Quick Start</h2>
+            <h2 className="reveal">Quick Start</h2>
             <p className="section-lead reveal">Get started in minutes.</p>
             <div className="quick-grid">
               <div className="glass-panel reveal">
@@ -1659,10 +1776,10 @@ function Landing() {
                 <span className="pill">Launch in minutes</span>
               </div>
               <div className="deploy-panel reveal">
-                <h3>One-Click Deploy</h3>
-                <p>Create your tenant and the cloud deployment starts from there — no server to configure first.</p>
+                <h3>Create Your Tenant</h3>
+                <p>Create your tenant and get your API key — no server to configure first.</p>
                 <button type="button" className="btn btn-glow btn-lg" onClick={() => openSignup("free")}>
-                  Instant Deploy to Railway / Cloud
+                  Create a free tenant
                 </button>
                 <p className="panel-label">Opens signup — creates your tenant and API key</p>
               </div>
@@ -1694,7 +1811,7 @@ function Landing() {
                 <span className="pbr-no">3</span>
                 <h3>Release</h3>
                 <p>Your agent runs. Every operation is metered and audited automatically — store, recall, update, delete, list.</p>
-                <span className="pbr-release-tag">🚀 Release to Autopilot · Zero Upkeep</span>
+                <span className="pbr-release-tag">🚀 Release · Auto-Metered &amp; Audited</span>
               </article>
             </div>
 
@@ -1931,7 +2048,7 @@ function Landing() {
             <button type="button" className="btn btn-glow" onClick={() => openSignup("free")}>
               Create a tenant (free)
             </button>
-            <a className="btn btn-glass" href="#docs" onClick={() => setSheet(null)}>
+            <a className="btn btn-glass" href="/docs" onClick={() => setSheet(null)}>
               Read the API docs
             </a>
           </div>
