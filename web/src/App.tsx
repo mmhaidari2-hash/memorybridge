@@ -98,7 +98,7 @@ const PY_SNIPPET = [
   "",
   "mb = MemoryBridgeClient(",
   '    "https://memorybridge-api-production.up.railway.app",',
-  '    service_api_key="mb_live_…",',
+  '    service_api_key="mbs_…",',
   ")",
   "",
   'user = mb.create_user("Mahdi")',
@@ -112,7 +112,7 @@ const PY_SNIPPET = [
 
 const TS_SNIPPET = [
   'const MB_URL = "https://memorybridge-api-production.up.railway.app";',
-  'const MB_KEY = "mb_live_…";',
+  'const MB_KEY = "mbs_…";',
   "",
   "// 1. Create a user (returns a user_token)",
   "const userRes = await fetch(`${MB_URL}/v1/auth/token`, {",
@@ -162,7 +162,7 @@ const TS_SNIPPET = [
 
 const CURL_SNIPPET = [
   'MB_URL="https://memorybridge-api-production.up.railway.app"',
-  'MB_KEY="mb_live_…"',
+  'MB_KEY="mbs_…"',
   "",
   "# 1. Create a user (returns a user_token)",
   "curl -X POST $MB_URL/v1/auth/token \\",
@@ -742,7 +742,7 @@ function TerminalPanel() {
 const DASH_NAV: Array<{ label: string; icon: string; blurb: string }> = [
   { label: "Overview", icon: "▦", blurb: "The whole tenant at a glance — agents, clusters and keys." },
   { label: "Agents", icon: "◉", blurb: "Every agent that holds a key for this tenant." },
-  { label: "Memory Clusters", icon: "▤", blurb: "Isolated Postgres stores — one per tenant, never shared." },
+  { label: "Memory Clusters", icon: "▤", blurb: "Logically isolated records — one tenant's rows, never another's." },
   { label: "API Keys", icon: "⚿", blurb: "Durable, revocable, rotatable. v1 plain SHA-256, v2 peppered." },
   { label: "Billing", icon: "▦", blurb: "Plan, usage counters and billing — 402, never a surprise bill." },
   { label: "Settings", icon: "⚙", blurb: "Tenant slug, suspension and key rotation." },
@@ -1218,6 +1218,11 @@ function Landing({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SignupResult | null>(null);
+  /* O-3 (a) confirm-then-redirect: the paid-signup key is shown first and
+     the Stripe redirect happens ONLY after the customer ticks the
+     acknowledgement box and clicks "Continue to payment". */
+  const [keySaved, setKeySaved] = useState(false);
+  const [keyCopied, setKeyCopied] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /* Round 11: the nav keycap that was clicked stays visibly depressed /
@@ -1280,9 +1285,40 @@ function Landing({
   function openSignup(plan: PlanId) {
     setActivePlan(plan);
     setError(null);
+    /* A paid signup that has not reached Stripe yet keeps its key on
+       screen: closing the sheet must not silently lose it. Re-opening
+       signup for the SAME plan shows the key again instead of a fresh
+       form. Any other result (free signup, or a different plan) is
+       cleared, and so is the acknowledgement state. */
+    if (result?.checkout_url && result.plan_code === plan) {
+      setSheet("signup");
+      setMenuOpen(false);
+      return;
+    }
     setResult(null);
+    setKeySaved(false);
+    setKeyCopied(false);
     setSheet("signup");
     setMenuOpen(false);
+  }
+
+  async function copyApiKey() {
+    if (!result) return;
+    try {
+      await navigator.clipboard.writeText(result.api_key);
+      setKeyCopied(true);
+      window.setTimeout(() => setKeyCopied(false), 1600);
+    } catch {
+      setKeyCopied(false);
+    }
+  }
+
+  /* O-3 (a): the ONLY place the paid flow leaves for Stripe. The button
+     that calls this is disabled until the acknowledgement box is ticked,
+     and nothing else in the signup flow navigates. */
+  function continueToPayment() {
+    if (!result?.checkout_url || !keySaved) return;
+    window.location.href = result.checkout_url;
   }
 
   async function onSubmit(event: FormEvent) {
@@ -1307,9 +1343,13 @@ function Landing({
         throw new Error(message);
       }
       setResult(data as SignupResult);
-      if (data.checkout_url) {
-        window.location.href = data.checkout_url;
-      }
+      setKeySaved(false);
+      setKeyCopied(false);
+      /* O-3 (a) confirm-then-redirect: NO redirect here. The key is shown
+         first in the result view below; the redirect to Stripe happens
+         only when the customer ticks "I have saved my API key" and clicks
+         "Continue to payment". A lost key cannot be recovered, so the
+         customer must see it before leaving the page. */
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
     } finally {
@@ -1407,7 +1447,7 @@ function Landing({
               <article className="feature-card reveal">
                 <span className="feature-icon"><IconLock /></span>
                 <h3>AES-256 Encryption</h3>
-                <p>End-to-end encryption at rest and in transit for every stored memory object — AES-256-GCM, sealed before it touches Postgres.</p>
+                <p>AES-256-GCM encryption at rest for every stored memory object — sealed before it touches Postgres.</p>
               </article>
               <article className="feature-card reveal">
                 <span className="feature-icon"><IconCube /></span>
@@ -1435,7 +1475,7 @@ function Landing({
             <h2 className="reveal">How It Works</h2>
             <p className="section-lead reveal">
               A secure pipeline connecting AI agents to permanent memory. Packets flow left to
-              right; every hop is encrypted, keyed and audited.
+              right; every record is encrypted, keyed and audited.
             </p>
             <div className="glass-panel reveal">
               <ArchPipeline />
@@ -1443,8 +1483,9 @@ function Landing({
             </div>
             <p className="flow-caption reveal">
               <b>What Postgres actually holds:</b> a row is a hash, a stage, a ciphertext and a
-              key version. The plaintext summary never reaches the disk — lose a session token
-              and the row is unreadable even to us.
+              key version. The plaintext summary never reaches the disk — it is sealed with
+              AES-256-GCM before it is stored, and decrypted server-side when you recall it.
+              The service holds the keys, so this is encryption at rest, not zero-knowledge.
             </p>
           </div>
         </section>
@@ -1590,10 +1631,12 @@ function Landing({
             </p>
             <div className="security-grid">
               <article className="security-card reveal">
-                <h3>End-to-End Encryption</h3>
+                <h3>Encryption at Rest</h3>
                 <p>
                   AES-256-GCM + AAD (<code>mb:v1:{"{tenant_id}"}:{"{user_id}"}</code>) on every
-                  record. Keys are versioned with peppered HMAC-SHA256 service keys.
+                  record. Keys are versioned; new service keys use peppered HMAC-SHA256.
+                  Decryption happens server-side on recall — the service holds the
+                  keyring, so this is encryption at rest, not zero-knowledge.
                 </p>
               </article>
               <article className="security-card reveal">
@@ -1936,12 +1979,44 @@ function Landing({
               <p>{result.message}</p>
               <label>
                 API key (copy now)
-                <input readOnly value={result.api_key} />
+                <span className="key-copy-row">
+                  <input readOnly value={result.api_key} aria-label="Your API key" onFocus={(e) => e.target.select()} />
+                  <button type="button" className="mini-btn" onClick={copyApiKey}>
+                    {keyCopied ? "Copied ✓" : "Copy"}
+                  </button>
+                </span>
               </label>
-              <p className="key-note">Copy it now — it is shown once and never stored in plain text.</p>
-              <button type="button" className="btn btn-glow" onClick={() => setSheet(null)}>
-                Done
-              </button>
+              <p className="key-note">Copy it now — it is shown once and never stored in plain text. A lost key cannot be recovered.</p>
+              {result.checkout_url ? (
+                <>
+                  <p className="key-note">
+                    Your tenant is created, but the {plan.name} plan is not active until payment completes at Stripe.
+                  </p>
+                  <label className="ack-row">
+                    <input
+                      type="checkbox"
+                      checked={keySaved}
+                      onChange={(e) => setKeySaved(e.target.checked)}
+                    />
+                    <span>I have saved my API key</span>
+                  </label>
+                  <div className="cta-row">
+                    <button type="button" className="btn btn-glow" disabled={!keySaved} onClick={continueToPayment}>
+                      Continue to payment
+                    </button>
+                    <button type="button" className="btn btn-glass" onClick={() => setSheet(null)}>
+                      I&apos;ll pay later
+                    </button>
+                  </div>
+                  <p className="key-subnote">
+                    Closing this window does not cancel anything and does not lose your key — open signup for the {plan.name} plan again and your key will still be here, waiting for payment.
+                  </p>
+                </>
+              ) : (
+                <button type="button" className="btn btn-glow" onClick={() => setSheet(null)}>
+                  Done
+                </button>
+              )}
             </div>
           ) : (
             <form onSubmit={onSubmit} className="signup-form">

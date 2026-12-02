@@ -805,6 +805,17 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
   border-radius: 12px; padding: 12px 14px; font-family: var(--mono); font-size: 0.85rem; width: 100%;
 }
 .key-note { color: var(--amber) !important; font-size: 0.88rem; }
+.key-subnote { color: var(--muted) !important; font-size: 0.88rem; }
+/* O-3 (a) confirm-then-redirect: key + Copy button share one row. The
+   input shrinks (min-width: 0) so the row fits a 320px sheet; the button
+   never wraps under it. */
+.key-copy-row { display: flex; gap: 8px; align-items: stretch; }
+.key-copy-row input { flex: 1 1 auto; min-width: 0; width: auto; }
+.key-copy-row .mini-btn { flex: 0 0 auto; align-self: center; white-space: nowrap; }
+/* Acknowledgement checkbox: overrides the grid layout of
+   .signup-result label so box and text sit on one flex line. */
+.signup-result label.ack-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; font-weight: 600; font-size: 0.95rem; }
+.ack-row input[type="checkbox"] { width: 20px; height: 20px; flex: 0 0 auto; margin-top: 1px; padding: 0; background: none; border: 0; accent-color: var(--cyan); cursor: pointer; }
 .compare-table-wrap { overflow-x: auto; margin-top: 12px; }
 .compare-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 420px; }
 .compare-table th, .compare-table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid rgba(148, 163, 184, 0.1); color: var(--muted); }
