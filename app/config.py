@@ -28,6 +28,24 @@ class EncryptionKeyring:
 
 
 @dataclass(frozen=True)
+class ReceiptSigningKeyring:
+    """Versioned HMAC-SHA256 receipt signing keys. Mirrors EncryptionKeyring.
+
+    Signing always uses active_version; verification uses the key matching
+    the receipt's stored key id (``receipt-v{n}`` -> version ``n``).
+    """
+
+    keys: Dict[int, bytes]
+    active_version: int
+
+    def get(self, version: int) -> bytes:
+        try:
+            return self.keys[version]
+        except KeyError as exc:
+            raise RuntimeError(f"Unknown receipt signing key version: {version}") from exc
+
+
+@dataclass(frozen=True)
 class RateLimitSettings:
     requests: int
     window_seconds: int
@@ -37,6 +55,11 @@ class RateLimitSettings:
 class Settings:
     database_url: str
     keyring: EncryptionKeyring
+    # Provable-memory receipt signing (DESIGN.md §2). None when neither
+    # MEMORYBRIDGE_RECEIPT_SIGNING_KEY nor ..._KEYS is set: receipts are
+    # then disabled and store/update-with-summary/verify fail closed
+    # per endpoint instead of failing boot.
+    receipt_signing_keyring: ReceiptSigningKeyring | None
     env_service_key_hashes: FrozenSet[str]
     admin_api_key_hash: str | None
     token_hash_pepper: bytes
@@ -127,6 +150,88 @@ def _parse_keyring() -> EncryptionKeyring:
         active_version = max(keys)
 
     return EncryptionKeyring(keys=keys, active_version=active_version)
+
+
+def _decode_receipt_key(raw: str, source: str) -> bytes:
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise RuntimeError(f"{source} must be valid base64") from exc
+    if len(key) < 32:
+        raise RuntimeError(f"{source} must decode to at least 32 bytes")
+    return key
+
+
+def _parse_receipt_signing_keyring() -> ReceiptSigningKeyring | None:
+    """
+    Accept either:
+      MEMORYBRIDGE_RECEIPT_SIGNING_KEY=<base64>          → version 1
+      MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=1:<b64>,2:<b64>  → multi-version
+      MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION=2      → signing version (default: max)
+
+    Returns None when neither var is set (receipts disabled; endpoints
+    fail closed per §2.2). A present-but-malformed value fails boot with
+    RuntimeError, mirroring _parse_keyring. When _KEYS is set and
+    non-empty it wins and the single-key var is ignored.
+    """
+    multi = os.getenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEYS", "").strip()
+    keys: Dict[int, bytes] = {}
+
+    if multi:
+        for part in multi.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if ":" not in part:
+                raise RuntimeError(
+                    "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS entries must be version:base64"
+                )
+            version_raw, key_raw = part.split(":", 1)
+            try:
+                version = int(version_raw)
+            except ValueError as exc:
+                raise RuntimeError(
+                    "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS versions must be integers"
+                ) from exc
+            if version < 1:
+                raise RuntimeError(
+                    "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS versions must be >= 1"
+                )
+            if version in keys:
+                raise RuntimeError(
+                    f"Duplicate MEMORYBRIDGE_RECEIPT_SIGNING_KEYS version: {version}"
+                )
+            keys[version] = _decode_receipt_key(
+                key_raw.strip(), f"MEMORYBRIDGE_RECEIPT_SIGNING_KEYS[{version}]"
+            )
+    else:
+        single = os.getenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEY", "").strip()
+        if single:
+            keys[1] = _decode_receipt_key(
+                single, "MEMORYBRIDGE_RECEIPT_SIGNING_KEY"
+            )
+        else:
+            return None
+
+    if not keys:
+        return None
+
+    active_raw = os.getenv("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", "").strip()
+    if active_raw:
+        try:
+            active_version = int(active_raw)
+        except ValueError as exc:
+            raise RuntimeError(
+                "MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION must be an integer"
+            ) from exc
+        if active_version not in keys:
+            raise RuntimeError(
+                "MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION must exist in the keyring"
+            )
+    else:
+        active_version = max(keys)
+
+    return ReceiptSigningKeyring(keys=keys, active_version=active_version)
 
 
 # Versioned hashes for service/admin API keys.
@@ -280,6 +385,7 @@ def get_settings() -> Settings:
     return Settings(
         database_url=_parse_database_url(),
         keyring=_parse_keyring(),
+        receipt_signing_keyring=_parse_receipt_signing_keyring(),
         env_service_key_hashes=_parse_env_service_keys(pepper),
         admin_api_key_hash=_parse_admin_key(pepper),
         token_hash_pepper=pepper,

@@ -161,6 +161,153 @@ def test_encryption_active_version_must_exist_in_keyring(monkeypatch):
     assert "ENCRYPTION_ACTIVE_VERSION must exist in the keyring" in str(exc.value)
 
 
+# --- MEMORYBRIDGE_RECEIPT_SIGNING_KEY / KEYS (DESIGN.md §2.1, case 9) ------
+# Mirror of the ENCRYPTION keyring parsers above, with the receipt var
+# names and the >= 32-byte floor. A missing key is legal (keyring None)
+# — fail-closed is enforced per-endpoint, not at boot.
+
+RC_B64_32 = base64.b64encode(b"r" * 32).decode("ascii")
+RC_B64_32_B = base64.b64encode(b"s" * 32).decode("ascii")
+RC_B64_16 = base64.b64encode(b"r" * 16).decode("ascii")
+
+
+def test_receipt_signing_key_invalid_base64(monkeypatch):
+    with _expect(
+        monkeypatch,
+        MEMORYBRIDGE_RECEIPT_SIGNING_KEY="!!!not-base64!!!",
+        MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=None,
+    ) as exc:
+        get_settings()
+    assert "MEMORYBRIDGE_RECEIPT_SIGNING_KEY must be valid base64" in str(exc.value)
+
+
+def test_receipt_signing_key_too_short(monkeypatch):
+    with _expect(
+        monkeypatch,
+        MEMORYBRIDGE_RECEIPT_SIGNING_KEY=RC_B64_16,
+        MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=None,
+    ) as exc:
+        get_settings()
+    assert "MEMORYBRIDGE_RECEIPT_SIGNING_KEY must decode to at least 32 bytes" in str(
+        exc.value
+    )
+
+
+def test_receipt_signing_keys_entry_without_colon(monkeypatch):
+    with _expect(
+        monkeypatch, MEMORYBRIDGE_RECEIPT_SIGNING_KEYS="no-colon-here"
+    ) as exc:
+        get_settings()
+    assert (
+        "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS entries must be version:base64"
+        in str(exc.value)
+    )
+
+
+def test_receipt_signing_keys_non_integer_version(monkeypatch):
+    with _expect(
+        monkeypatch, MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=f"x:{RC_B64_32}"
+    ) as exc:
+        get_settings()
+    assert "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS versions must be integers" in str(
+        exc.value
+    )
+
+
+def test_receipt_signing_keys_version_below_one(monkeypatch):
+    with _expect(
+        monkeypatch, MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=f"0:{RC_B64_32}"
+    ) as exc:
+        get_settings()
+    assert "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS versions must be >= 1" in str(exc.value)
+
+
+def test_receipt_signing_keys_duplicate_version(monkeypatch):
+    with _expect(
+        monkeypatch,
+        MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=f"1:{RC_B64_32},1:{RC_B64_32}",
+    ) as exc:
+        get_settings()
+    assert "Duplicate MEMORYBRIDGE_RECEIPT_SIGNING_KEYS version: 1" in str(exc.value)
+
+
+def test_receipt_signing_keys_bad_base64_value(monkeypatch):
+    with _expect(
+        monkeypatch, MEMORYBRIDGE_RECEIPT_SIGNING_KEYS="1:!!!"
+    ) as exc:
+        get_settings()
+    assert "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS[1] must be valid base64" in str(
+        exc.value
+    )
+
+
+def test_receipt_signing_keys_multi_version_happy_path(monkeypatch):
+    """Positive control: two versions parse, active defaults to max,
+    and an explicit MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION
+    selects the signing key."""
+    monkeypatch.setenv(
+        "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS", f"1:{RC_B64_32},2:{RC_B64_32_B}"
+    )
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", raising=False)
+    clear_settings_cache()
+    keyring = get_settings().receipt_signing_keyring
+    assert sorted(keyring.keys) == [1, 2]
+    assert keyring.active_version == 2
+    assert keyring.get(1) == b"r" * 32
+
+    monkeypatch.setenv("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", "1")
+    clear_settings_cache()
+    assert get_settings().receipt_signing_keyring.active_version == 1
+
+
+def test_receipt_signing_active_version_must_exist_in_keyring(monkeypatch):
+    with _expect(
+        monkeypatch,
+        MEMORYBRIDGE_RECEIPT_SIGNING_KEYS=f"1:{RC_B64_32},2:{RC_B64_32_B}",
+        MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION="7",
+    ) as exc:
+        get_settings()
+    assert (
+        "MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION must exist in the keyring"
+        in str(exc.value)
+    )
+
+
+def test_receipt_signing_keyring_get_unknown_version_raises(monkeypatch):
+    monkeypatch.setenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEYS", f"1:{RC_B64_32}")
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", raising=False)
+    clear_settings_cache()
+    keyring = get_settings().receipt_signing_keyring
+    assert keyring.get(1) == b"r" * 32
+    with pytest.raises(
+        RuntimeError, match="Unknown receipt signing key version: 99"
+    ):
+        keyring.get(99)
+
+
+def test_receipt_signing_single_key_happy_path(monkeypatch):
+    """Positive control: a lone MEMORYBRIDGE_RECEIPT_SIGNING_KEY
+    becomes version 1 (KEYS unset)."""
+    monkeypatch.setenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEY", RC_B64_32)
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEYS", raising=False)
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", raising=False)
+    clear_settings_cache()
+    keyring = get_settings().receipt_signing_keyring
+    assert sorted(keyring.keys) == [1]
+    assert keyring.active_version == 1
+    assert keyring.get(1) == b"r" * 32
+
+
+def test_receipt_signing_key_missing_is_none(monkeypatch):
+    """Positive control: neither var set is legal — the keyring is
+    None and the endpoints fail closed per-endpoint (§2.2)."""
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEY", raising=False)
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_KEYS", raising=False)
+    monkeypatch.delenv("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", raising=False)
+    clear_settings_cache()
+    assert get_settings().receipt_signing_keyring is None
+
+
 # --- SERVICE_API_KEYS / ADMIN_API_KEY (config.py:157-169) -----------------
 
 
@@ -329,6 +476,9 @@ def _boot_env(**overrides):
         ({"TOKEN_HASH_PEPPER": B64_8}, "TOKEN_HASH_PEPPER must decode to at least 16 bytes"),
         ({"RATE_LIMIT_REQUESTS": "abc"}, "Rate limit settings must be integers"),
         ({"CORS_ORIGINS": " , ,"}, "CORS_ORIGINS is set but contains no valid origins"),
+        ({"MEMORYBRIDGE_RECEIPT_SIGNING_KEY": "!!!not-base64!!!",
+          "MEMORYBRIDGE_RECEIPT_SIGNING_KEYS": None},
+         "MEMORYBRIDGE_RECEIPT_SIGNING_KEY must be valid base64"),
     ],
 )
 def test_bad_env_fails_app_import(overrides, fragment):
