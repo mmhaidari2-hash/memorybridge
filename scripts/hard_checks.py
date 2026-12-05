@@ -16,6 +16,10 @@ os.environ["ENCRYPTION_KEY"] = base64.b64encode(b"h" * 32).decode("ascii")
 os.environ["SERVICE_API_KEYS"] = SERVICE_API_KEY
 os.environ["ADMIN_API_KEY"] = ADMIN_API_KEY
 os.environ["TOKEN_HASH_PEPPER"] = base64.b64encode(b"hard-pepper-32-bytes-exactly!!").decode("ascii")
+# Provable memory is fail-closed: store 503s without a signing key, so the
+# checks below (which store memories) need one. Fixed test key, same as
+# tests/conftest.py — never a production key.
+os.environ["MEMORYBRIDGE_RECEIPT_SIGNING_KEY"] = base64.b64encode(b"r" * 32).decode("ascii")
 os.environ["RATE_LIMIT_REQUESTS"] = "5000"
 os.environ["RATE_LIMIT_WINDOW_SECONDS"] = "60"
 
