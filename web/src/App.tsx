@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { apiUrl } from "./api";
+import { VerifyPageContent } from "./VerifyPage";
 
 /* Three.js hero is code-split: the main bundle stays lean and the WebGL
    scene loads as its own chunk. */
@@ -1327,7 +1328,7 @@ function DashboardDiagram() {
   );
 }
 
-type InfoPageId = "terms" | "privacy" | "security" | "status";
+type InfoPageId = "terms" | "privacy" | "security" | "status" | "verify";
 
 function pageFromLocation(): InfoPageId | null {
   if (typeof window === "undefined") return null;
@@ -1336,6 +1337,7 @@ function pageFromLocation(): InfoPageId | null {
   if (h === "#/privacy") return "privacy";
   if (h === "#/security") return "security";
   if (h === "#/status") return "status";
+  if (h === "#/verify") return "verify";
   // Real pathnames too: the server serves the SPA at these paths (SPA
   // fallback), so /terms etc. are shareable/bookmarkable URLs, not only
   // hash-views. A trailing slash is ignored.
@@ -1344,6 +1346,7 @@ function pageFromLocation(): InfoPageId | null {
   if (p === "/privacy") return "privacy";
   if (p === "/security") return "security";
   if (p === "/status") return "status";
+  if (p === "/verify") return "verify";
   return null;
 }
 
@@ -1358,7 +1361,7 @@ function InfoSection({ title, children }: { title: string; children: ReactNode }
 
 /* ---------------- Legal / status pages (hash- and path-routed, web-only) ----------------
    These pages live at BOTH /terms and #/terms (same for privacy, security,
-   status): the server serves the SPA at the real paths and the client reads
+   status, verify): the server serves the SPA at the real paths and the client reads
    window.location.pathname as well as the hash. Every page states its real
    status; the legal pages are short drafts pending legal review — no invented
    guarantees, no certifications, no uptime percentage. */
@@ -1368,6 +1371,7 @@ function InfoPage({ page }: { page: InfoPageId }) {
     privacy: { kicker: "Legal", title: "Privacy Policy", draft: true },
     security: { kicker: "Legal", title: "Security Disclosure", draft: true },
     status: { kicker: "Operations", title: "System Status", draft: false },
+    verify: { kicker: "Provenance", title: "Verify a Receipt", draft: false },
   };
   const meta = titles[page];
   return (
@@ -1557,6 +1561,7 @@ function InfoPage({ page }: { page: InfoPageId }) {
               </InfoSection>
             </>
           )}
+          {page === "verify" && <VerifyPageContent />}
           <p className="info-back">
             <a href="#/">← Back to home</a>
             {" · "}
@@ -1567,6 +1572,8 @@ function InfoPage({ page }: { page: InfoPageId }) {
             <a href="#/security">Security Disclosure</a>
             {" · "}
             <a href="#/status">System Status</a>
+            {" · "}
+            <a href="#/verify">Verify a Receipt</a>
           </p>
         </div>
       </main>

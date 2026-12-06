@@ -831,6 +831,44 @@ button.dash-nav:active { transform: translateY(1px) scale(0.98); }
 .compare-table .group-row td { font-weight: 700; color: var(--text); background: rgba(148, 163, 184, 0.06); }
 .compare-table .yes { color: var(--green); font-weight: 700; }
 
+/* Verify a Receipt (/verify): form reuses .signup-form's grid + input
+   styling; the textarea, chips and verdict boxes are new. Hashes and
+   signatures are 64 hex chars — overflow-wrap:anywhere keeps them inside
+   a 320px viewport instead of forcing horizontal scroll. */
+.verify-form textarea {
+  background: rgba(2, 6, 23, 0.6); border: 1px solid var(--line); color: var(--text);
+  border-radius: 12px; padding: 12px 14px; font-family: var(--mono); font-size: 0.85rem; width: 100%;
+  resize: vertical; min-height: 120px;
+}
+.verify-form textarea:focus { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.verify-form .cta-row { flex-wrap: wrap; }
+.verify-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.verify-chip {
+  background: rgba(2, 6, 23, 0.5); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 10px; font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; word-break: break-word;
+  min-width: 0;
+}
+.verify-chip code { color: var(--cyan-soft); overflow-wrap: anywhere; word-break: break-word; }
+.verify-limits { color: var(--muted); line-height: 1.65; padding-left: 20px; }
+.verify-limits li { margin-bottom: 8px; }
+.verify-result {
+  margin-top: 18px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line);
+  background: rgba(2, 6, 23, 0.5);
+}
+.verify-result p { color: var(--muted); line-height: 1.65; }
+.verify-result p:first-child { margin-top: 0; }
+.verify-result p:last-child { margin-bottom: 0; }
+.verify-result ul { margin: 10px 0 0; padding-left: 20px; color: var(--muted); line-height: 1.65; }
+.verify-result code { overflow-wrap: anywhere; word-break: break-word; }
+.verify-result-valid { border-color: var(--green); }
+.verify-result-valid p strong { color: var(--green); }
+.verify-result-tampered { border-color: var(--red); }
+.verify-result-tampered p strong { color: var(--red); }
+.verify-result-amber { border-color: var(--amber); }
+.verify-result-amber p strong { color: var(--amber); }
+.verify-meta { font-size: 0.88rem; }
+.cross { color: var(--red); font-weight: 700; }
+
 /* health check */
 .health { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(2, 6, 23, 0.5); }
 .health-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--amber); }
