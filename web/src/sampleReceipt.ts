@@ -1,24 +1,25 @@
 /**
  * Sample receipt for the /verify page's "Try the sample receipt" button.
  *
- * REAL values, issued by the local probe server on 2026-12-05 for the
- * harmless public demo memory:
+ * REAL values, issued by the LIVE server on 2026-12-06 for the harmless
+ * public demo memory:
  *   "MemoryBridge sample memory — this receipt is a public demo."
- * (memory_id 3d30a4eb-97fe-4d44-85fc-487e420e0bb8, probe DB
- * mb_pubverify_live on this VM, probe signing key held in env only.)
+ * (memory_id d3118b16-6088-49d4-92fd-7936c2549300, tenant
+ * sample-receipt-live-2 on memorybridge-api-production.up.railway.app;
+ * verified `valid` through POST /v1/memory/public-verify the same day.)
  *
  * A sample receipt only verifies on the server that issued it (same
- * signing key + same database row). On any other server — including a
- * fresh deploy — it comes back `no_receipt`, and the page says so
- * ("This sample was issued by a different server…"). To re-issue a
- * sample for another server, store a sample memory on that server and
- * copy its receipt here, then rebuild (see VERIFY_PAGE.md).
+ * signing key + same database row). On any other server it comes back
+ * `no_receipt`, and the page says so ("This sample was issued by a
+ * different server…"). To re-issue a sample for another server, store a
+ * sample memory on that server and copy its receipt here, then rebuild
+ * (see VERIFY_PAGE.md).
  */
 export const SAMPLE_RECEIPT = {
-  memory_id: "3d30a4eb-97fe-4d44-85fc-487e420e0bb8",
+  memory_id: "d3118b16-6088-49d4-92fd-7936c2549300",
   content_sha256: "33e981e3824f401390532ffb1bbe90e6d501444204b0065b0eb8ab272960a702",
-  signature: "9b763c1ec6fd523e0752e8861047cfa848e601945397bd34929b6ab479a3f7bc",
+  signature: "ed75f72cf49f5d59bd29403489b0f2698b9c8c054d9203aac3faa7ffbb41e489",
   key_id: "receipt-v1",
-  issued_at: "2026-12-05T07:10:19.564749Z",
+  issued_at: "2026-12-06T17:23:19.815884Z",
   algorithm: "hmac-sha256-v1",
 } as const;
