@@ -8,13 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import receipts
 from app.audit import record_audit
 from app.auth_context import AuthContext
 from app.billing import enforce_and_meter
 from app.config import get_settings
 from app.database import get_db
 from app.metrics import metrics
-from app.models import MemoryRecord, User
+from app.models import MemoryRecord, User, utc_now
 from app.rate_limit import rate_limiter
 from app.schemas import (
     MemoryDelete,
@@ -22,10 +23,12 @@ from app.schemas import (
     MemoryListRequest,
     MemoryListResponse,
     MemoryRecall,
+    MemoryReceipt,
     MemoryResponse,
     MemorySessionMeta,
     MemoryStore,
     MemoryUpdate,
+    MemoryVerifyResponse,
 )
 from app.security import decrypt_text, encrypt_text, hash_token
 from app.service_auth import verify_service_api_key
@@ -241,6 +244,75 @@ def _resolve_memory_for_read(
         raise
 
 
+# --- Provable-memory receipts (DESIGN.md §2.2/§5) ---------------------------
+
+
+def _receipt_signing_unavailable_error() -> HTTPException:
+    """503 for store/update-with-summary/verify when no signing key is set."""
+    return HTTPException(
+        status_code=503,
+        detail={
+            "error": "receipt_signing_unavailable",
+            "message": (
+                "Receipt signing is not configured on this server "
+                "(MEMORYBRIDGE_RECEIPT_SIGNING_KEY is unset). "
+                "Set it to store or verify memories."
+            ),
+        },
+    )
+
+
+def _require_receipt_keyring(
+    db: Session,
+    auth: AuthContext,
+    request: Request,
+    *,
+    action: str,
+    resource_id: Optional[str] = None,
+):
+    """The configured signing keyring, or 503 + audit row when unset.
+
+    Callers check before any write/metering so a refused op burns no
+    quota and leaves no row: store calls this before metering (after the
+    idempotent replay, which needs no key), verify before metering and
+    before session resolution, update after resolving the record (the
+    audit row carries the record id).
+    """
+    keyring = get_settings().receipt_signing_keyring
+    if keyring is None:
+        _audit(
+            db,
+            auth,
+            request,
+            action=action,
+            outcome="receipt_signing_unavailable",
+            resource_id=resource_id,
+        )
+        raise _receipt_signing_unavailable_error()
+    return keyring
+
+
+def _receipt_for_response(record: MemoryRecord):
+    """(receipt, receipt_status) for a MemoryResponse.
+
+    A partial receipt (only reachable via manual DB tampering) is never
+    surfaced half-filled: it reads as ``(None, "none")``.
+    """
+    data = receipts.receipt_data_from_record(record)
+    if data is None:
+        return None, "none"
+    return (
+        MemoryReceipt(
+            content_sha256=data.content_sha256,
+            signature=data.signature,
+            key_id=data.key_id,
+            algorithm=data.algorithm,
+            issued_at=receipts.format_issued_at(data.issued_at),
+        ),
+        "present",
+    )
+
+
 # --- Q7: store idempotency -------------------------------------------------
 
 
@@ -328,10 +400,15 @@ def _replay_original_store(
         _audit(db, auth, request, action="memory.store", outcome="decrypt_error", resource_id=record.id)
         raise HTTPException(status_code=500, detail="Unable to decrypt memory") from None
     _audit(db, auth, request, action="memory.store", outcome="duplicate", resource_id=record.id)
+    # Replay returns the STORED receipt (same signature, same issued_at),
+    # never a re-sign — a re-sign would change issued_at.
+    receipt, receipt_status = _receipt_for_response(record)
     return MemoryResponse(
         session_token=session_token,
         stage=record.stage,
         summary=summary,
+        receipt=receipt,
+        receipt_status=receipt_status,
     )
 
 
@@ -404,6 +481,14 @@ def store_memory(
                 detail="Idempotency key reused with a different payload",
             ) from None
 
+    # Fail closed when receipts are disabled: a store must never commit a
+    # record without its receipt. Checked before metering so a refused
+    # store burns no quota. The idempotent replay above already returned
+    # the stored receipt, so this only gates NEW issuance.
+    receipt_keyring = _require_receipt_keyring(
+        db, auth, request, action="memory.store"
+    )
+
     _enforce_and_meter_audited(db, auth, request, action="memory.store", creating_memory=True)
     if user is None:
         user = get_user(db, auth.tenant_id, payload.user_token)
@@ -428,6 +513,23 @@ def store_memory(
     )
     db.add(record)
     try:
+        # Flush first: the receipt binds record.id, and the receipt must
+        # be written in the same transaction as the record, so a store
+        # can never commit a record without its receipt.
+        db.flush()
+        receipt_data = receipts.sign_receipt(
+            keyring=receipt_keyring,
+            tenant_id=auth.tenant_id,
+            user_id=user.id,
+            memory_id=record.id,
+            summary=payload.summary,
+            issued_at=utc_now(),
+        )
+        record.receipt_content_sha256 = receipt_data.content_sha256
+        record.receipt_signature = receipt_data.signature
+        record.receipt_key_id = receipt_data.key_id
+        record.receipt_algorithm = receipt_data.algorithm
+        record.receipt_issued_at = receipt_data.issued_at
         db.commit()
     except IntegrityError:
         # Concurrent inserts racing on uq_memory_tenant_user_session or
@@ -454,10 +556,13 @@ def store_memory(
 
     _audit(db, auth, request, action="memory.store", outcome="success", resource_id=record.id)
 
+    receipt, receipt_status = _receipt_for_response(record)
     return MemoryResponse(
         session_token=session_token,
         stage=record.stage,
         summary=payload.summary,
+        receipt=receipt,
+        receipt_status=receipt_status,
     )
 
 
@@ -492,10 +597,122 @@ def recall_memory(
     db.commit()
     _audit(db, auth, request, action="memory.recall", outcome="success", resource_id=record.id)
 
+    # Recall reports stored data; it does not re-verify. A pre-feature
+    # memory returns receipt null + "none".
+    receipt, receipt_status = _receipt_for_response(record)
     return MemoryResponse(
         session_token=payload.session_token,
         stage=record.stage,
         summary=summary,
+        receipt=receipt,
+        receipt_status=receipt_status,
+    )
+
+
+@router.post("/memory/verify", response_model=MemoryVerifyResponse)
+def verify_memory(
+    payload: MemoryRecall,
+    request: Request,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(verify_service_api_key),
+):
+    """Verify a stored memory's receipt (DESIGN.md §5.3).
+
+    Verdicts are data, not HTTP errors: ``tampered``, ``no_receipt`` and
+    ``key_unknown`` are all 200. Only transport/auth/config failures use
+    error statuses. Verify never re-issues, repairs, or returns the
+    summary. Every verdict is audited (``memory.verify``).
+    """
+    rate_limiter.check(f"api:{auth.tenant_id}")
+    # Key check first: before metering (a refused verify burns no quota)
+    # and before session resolution (nothing to resolve without the key).
+    keyring = _require_receipt_keyring(db, auth, request, action="memory.verify")
+    _enforce_and_meter_audited(db, auth, request, action="memory.verify")
+    user = _resolve_user_for_read(
+        db, auth, request, action="memory.verify", user_token=payload.user_token
+    )
+    record = _resolve_memory_for_read(
+        db, auth, request, action="memory.verify", user=user, session_token=payload.session_token
+    )
+
+    try:
+        summary = decrypt_text(
+            record.encrypted_content,
+            tenant_id=auth.tenant_id,
+            user_id=user.id,
+            key_version=record.key_version,
+        )
+    except Exception:
+        db.rollback()
+        _audit(db, auth, request, action="memory.verify", outcome="decrypt_error", resource_id=record.id)
+        raise HTTPException(status_code=500, detail="Unable to decrypt memory") from None
+
+    db.commit()
+
+    if not receipts.record_has_receipt(record):
+        if all(
+            value is None
+            for value in (
+                record.receipt_content_sha256,
+                record.receipt_signature,
+                record.receipt_key_id,
+                record.receipt_algorithm,
+                record.receipt_issued_at,
+            )
+        ):
+            # All five columns NULL: a pre-feature memory.
+            _audit(db, auth, request, action="memory.verify", outcome="no_receipt", resource_id=record.id)
+            return MemoryVerifyResponse(
+                session_token=payload.session_token,
+                memory_id=record.id,
+                status="no_receipt",
+            )
+        # Partial receipt — only reachable via manual DB tampering.
+        # The hash check still runs when a stored hash exists.
+        hash_match = record.receipt_content_sha256 is not None and hmac.compare_digest(
+            receipts.content_hash(summary), record.receipt_content_sha256
+        )
+        _audit(db, auth, request, action="memory.verify", outcome="tampered", resource_id=record.id)
+        return MemoryVerifyResponse(
+            session_token=payload.session_token,
+            memory_id=record.id,
+            status="tampered",
+            content_hash_match=hash_match,
+            signature_valid=False,
+            content_sha256=record.receipt_content_sha256,
+            key_id=record.receipt_key_id,
+            issued_at=(
+                receipts.format_issued_at(record.receipt_issued_at)
+                if record.receipt_issued_at is not None
+                else None
+            ),
+        )
+
+    stored = receipts.receipt_data_from_record(record)
+    outcome = receipts.verify_receipt(
+        keyring=keyring,
+        tenant_id=auth.tenant_id,
+        user_id=user.id,
+        memory_id=record.id,
+        summary=summary,
+        stored=stored,
+    )
+    if not outcome.key_known:
+        status = "key_unknown"
+    elif outcome.content_hash_match and outcome.signature_valid:
+        status = "valid"
+    else:
+        status = "tampered"
+    _audit(db, auth, request, action="memory.verify", outcome=status, resource_id=record.id)
+    return MemoryVerifyResponse(
+        session_token=payload.session_token,
+        memory_id=record.id,
+        status=status,
+        content_hash_match=outcome.content_hash_match,
+        signature_valid=outcome.signature_valid,
+        content_sha256=stored.content_sha256,
+        key_id=stored.key_id,
+        issued_at=receipts.format_issued_at(stored.issued_at),
     )
 
 
@@ -518,6 +735,18 @@ def update_memory(
         db, auth, request, action="memory.update", user=user, session_token=payload.session_token
     )
 
+    # A new summary needs a new receipt. The check sits after resolution
+    # so the audit row carries the record id; metering is transactional
+    # (enforce_and_meter reserves inside the open transaction and never
+    # commits), so the 503 below — raised before any commit — burns no
+    # quota. A stage-only update needs no key: the receipt does not
+    # cover stage, so the stored receipt stays valid.
+    receipt_keyring = None
+    if payload.summary is not None:
+        receipt_keyring = _require_receipt_keyring(
+            db, auth, request, action="memory.update", resource_id=record.id
+        )
+
     if payload.summary is not None:
         encrypted, key_version = encrypt_text(
             payload.summary,
@@ -526,6 +755,19 @@ def update_memory(
         )
         record.encrypted_content = encrypted
         record.key_version = key_version
+        receipt_data = receipts.sign_receipt(
+            keyring=receipt_keyring,
+            tenant_id=auth.tenant_id,
+            user_id=user.id,
+            memory_id=record.id,
+            summary=payload.summary,
+            issued_at=utc_now(),
+        )
+        record.receipt_content_sha256 = receipt_data.content_sha256
+        record.receipt_signature = receipt_data.signature
+        record.receipt_key_id = receipt_data.key_id
+        record.receipt_algorithm = receipt_data.algorithm
+        record.receipt_issued_at = receipt_data.issued_at
     if payload.stage is not None:
         record.stage = payload.stage
 
@@ -540,10 +782,13 @@ def update_memory(
     )
     _audit(db, auth, request, action="memory.update", outcome="success", resource_id=record.id)
 
+    receipt, receipt_status = _receipt_for_response(record)
     return MemoryResponse(
         session_token=payload.session_token,
         stage=record.stage,
         summary=summary,
+        receipt=receipt,
+        receipt_status=receipt_status,
     )
 
 
@@ -604,6 +849,7 @@ def list_memory_sessions(
                 stage=record.stage,
                 created_at=record.created_at.isoformat() + "Z",
                 updated_at=record.updated_at.isoformat() + "Z",
+                has_receipt=receipts.record_has_receipt(record),
             )
             for record in records
         ],

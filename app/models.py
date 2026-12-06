@@ -142,6 +142,13 @@ class MemoryRecord(Base):
     # and SHA-256 fingerprint of stage + summary (plaintext never stored).
     idempotency_key_hash = Column(String(64), nullable=True)
     idempotency_fingerprint = Column(String(64), nullable=True)
+    # Provable-memory receipt (DESIGN.md §3.2): all five are either set
+    # or NULL. Never write or return a partial receipt.
+    receipt_content_sha256 = Column(String(64), nullable=True)
+    receipt_signature = Column(String(64), nullable=True)
+    receipt_key_id = Column(String(32), nullable=True)
+    receipt_algorithm = Column(String(32), nullable=True)
+    receipt_issued_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 

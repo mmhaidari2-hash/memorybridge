@@ -30,6 +30,11 @@ os.environ.pop("ENCRYPTION_ACTIVE_VERSION", None)
 os.environ["SERVICE_API_KEYS"] = SERVICE_API_KEY
 os.environ["ADMIN_API_KEY"] = ADMIN_API_KEY
 os.environ["TOKEN_HASH_PEPPER"] = base64.b64encode(b"p" * 32).decode("ascii")
+# Provable-memory receipts (DESIGN.md §8.1): a fixed test signing key so
+# the existing suite keeps passing under the fail-closed store rule.
+os.environ["MEMORYBRIDGE_RECEIPT_SIGNING_KEY"] = base64.b64encode(b"r" * 32).decode("ascii")
+os.environ.pop("MEMORYBRIDGE_RECEIPT_SIGNING_KEYS", None)
+os.environ.pop("MEMORYBRIDGE_RECEIPT_SIGNING_ACTIVE_VERSION", None)
 os.environ["RATE_LIMIT_REQUESTS"] = "1000"
 os.environ["RATE_LIMIT_WINDOW_SECONDS"] = "60"
 

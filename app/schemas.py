@@ -36,10 +36,31 @@ class MemoryDelete(BaseModel):
     session_token: str = Field(min_length=16, max_length=256)
 
 
+class MemoryReceipt(BaseModel):
+    content_sha256: str  # 64-char lowercase hex of the plaintext summary
+    signature: str  # 64-char lowercase hex HMAC-SHA256 over §1.3 canonical string
+    key_id: str  # e.g. "receipt-v1"
+    algorithm: str  # "hmac-sha256-v1"
+    issued_at: str  # ISO-8601 UTC with Z, §1.3 rendering
+
+
 class MemoryResponse(BaseModel):
     session_token: str
     stage: Optional[str] = None
     summary: str
+    receipt: Optional[MemoryReceipt] = None
+    receipt_status: str = "none"  # "present" | "none"
+
+
+class MemoryVerifyResponse(BaseModel):
+    session_token: str
+    memory_id: str
+    status: str  # "valid" | "tampered" | "no_receipt" | "key_unknown"
+    content_hash_match: Optional[bool] = None
+    signature_valid: Optional[bool] = None
+    content_sha256: Optional[str] = None  # stored hash, when a receipt exists
+    key_id: Optional[str] = None  # stored key id, when a receipt exists
+    issued_at: Optional[str] = None  # stored issued_at, when a receipt exists
 
 
 class MemoryDeleteResponse(BaseModel):
@@ -58,6 +79,7 @@ class MemorySessionMeta(BaseModel):
     stage: Optional[str] = None
     created_at: str
     updated_at: str
+    has_receipt: bool = False  # True iff all five receipt columns are set
 
 
 class MemoryListResponse(BaseModel):
