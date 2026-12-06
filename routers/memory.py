@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app import receipts
 from app.audit import record_audit
 from app.auth_context import AuthContext
+from app.auth_rate_limit import client_ip
 from app.billing import enforce_and_meter
 from app.config import get_settings
 from app.database import get_db
@@ -29,6 +30,8 @@ from app.schemas import (
     MemoryStore,
     MemoryUpdate,
     MemoryVerifyResponse,
+    PublicVerifyRequest,
+    PublicVerifyResponse,
 )
 from app.security import decrypt_text, encrypt_text, hash_token
 from app.service_auth import verify_service_api_key
@@ -713,6 +716,154 @@ def verify_memory(
         content_sha256=stored.content_sha256,
         key_id=stored.key_id,
         issued_at=receipts.format_issued_at(stored.issued_at),
+    )
+
+
+@router.post("/memory/public-verify", response_model=PublicVerifyResponse)
+def public_verify_memory(
+    payload: PublicVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Verify a PRESENTED receipt without an API key (public verify).
+
+    No auth, no metering — there is no tenant to bill. The per-IP
+    rate limit is the abuse control and runs FIRST, before any key
+    check or DB lookup. The caller supplies the receipt under test;
+    the server verifies it against the CURRENT stored content of the
+    record it names (the supplied fields play the role of the "stored"
+    receipt in ``receipts.verify_receipt``). Verdicts are data (200);
+    only config/rate-limit/decrypt failures use error statuses. The
+    response never returns memory content, tenant ids, or key
+    material. Found-record verdicts are audited as
+    ``memory.public_verify`` with actor_type "public"; an unknown
+    memory_id writes no audit row (nothing to attribute it to), and
+    the key-unset 503 writes none either (no record/tenant known yet).
+    """
+    # 1. Rate limit FIRST.
+    rate_limiter.check(f"public-verify:{client_ip(request)}")
+
+    # 2. Signing key unconfigured -> 503, same body as the authed path.
+    keyring = get_settings().receipt_signing_keyring
+    if keyring is None:
+        raise _receipt_signing_unavailable_error()
+
+    memory_id = str(payload.memory_id)
+
+    def _audit_public(outcome: str, record_id: str, tenant_id: str) -> None:
+        # Direct record_audit call (no AuthContext exists on this path);
+        # metrics line mirrors routers/memory.py::_audit.
+        record_audit(
+            db,
+            tenant_id=tenant_id,
+            actor_type="public",
+            actor_id=None,
+            action="memory.public_verify",
+            outcome=outcome,
+            resource_type="memory",
+            resource_id=record_id,
+            request_id=request.headers.get("X-Request-ID"),
+        )
+        metrics.incr(
+            "memorybridge_requests_total",
+            action="memory.public_verify",
+            outcome=outcome,
+        )
+
+    def _echo(status: str, **booleans) -> PublicVerifyResponse:
+        return PublicVerifyResponse(
+            memory_id=memory_id,
+            status=status,
+            content_sha256=payload.content_sha256,
+            key_id=payload.key_id,
+            issued_at=payload.issued_at,
+            **booleans,
+        )
+
+    # 3. Global PK lookup — no tenant to scope by. Unknown id -> 200
+    # no_receipt with every optional field null, NO audit row. This
+    # body is identical (modulo the echoed memory_id) to the
+    # receipt-less-record body below, so the endpoint is not an oracle
+    # for whether a memory_id exists.
+    record = db.query(MemoryRecord).filter(MemoryRecord.id == memory_id).first()
+    if record is None:
+        return PublicVerifyResponse(memory_id=memory_id, status="no_receipt")
+
+    # 4. No stored receipt at all -> 200 no_receipt (audited). A
+    # partial stored receipt -> 200 tampered (needs the decrypted
+    # summary for the hash check, so it falls through to decrypt).
+    if not receipts.record_has_receipt(record):
+        if all(
+            value is None
+            for value in (
+                record.receipt_content_sha256,
+                record.receipt_signature,
+                record.receipt_key_id,
+                record.receipt_algorithm,
+                record.receipt_issued_at,
+            )
+        ):
+            _audit_public("no_receipt", record.id, record.tenant_id)
+            return PublicVerifyResponse(memory_id=memory_id, status="no_receipt")
+
+    # 5. Decrypt the stored content. A decrypt failure is a 500, never
+    # reported as tampered.
+    try:
+        summary = decrypt_text(
+            record.encrypted_content,
+            tenant_id=record.tenant_id,
+            user_id=record.user_id,
+            key_version=record.key_version,
+        )
+    except Exception:
+        db.rollback()
+        _audit_public("decrypt_error", record.id, record.tenant_id)
+        raise HTTPException(status_code=500, detail="Unable to decrypt memory") from None
+
+    # 4 (continued). Partial stored receipt: hash check runs when a
+    # stored hash exists, signature can never validate.
+    if not receipts.record_has_receipt(record):
+        hash_match = record.receipt_content_sha256 is not None and hmac.compare_digest(
+            receipts.content_hash(summary), record.receipt_content_sha256
+        )
+        _audit_public("tampered", record.id, record.tenant_id)
+        return _echo(
+            "tampered", content_hash_match=hash_match, signature_valid=False
+        )
+
+    # 6-7. Build a ReceiptData from the SUPPLIED fields and reuse
+    # verify_receipt: an unexpected algorithm cannot verify as issued
+    # by this server (signature_valid=False inside verify_receipt),
+    # and the canonical string is built from the supplied hash — which
+    # is exactly what "verify the presented receipt" needs.
+    supplied = receipts.ReceiptData(
+        content_sha256=payload.content_sha256,
+        signature=payload.signature,
+        key_id=payload.key_id,
+        algorithm=payload.algorithm,
+        issued_at=receipts.parse_issued_at(payload.issued_at),
+    )
+    outcome = receipts.verify_receipt(
+        keyring=keyring,
+        tenant_id=record.tenant_id,
+        user_id=record.user_id,
+        memory_id=record.id,
+        summary=summary,
+        stored=supplied,
+    )
+
+    # 8. Map the outcome.
+    if not outcome.key_known:
+        status = "key_unknown"
+    elif outcome.content_hash_match and outcome.signature_valid:
+        status = "valid"
+    else:
+        status = "tampered"
+    _audit_public(status, record.id, record.tenant_id)
+    return _echo(
+        status,
+        content_hash_match=outcome.content_hash_match,
+        signature_valid=outcome.signature_valid,
     )
 
 

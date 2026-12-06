@@ -17,7 +17,7 @@ import hashlib
 import hmac
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.config import ReceiptSigningKeyring
@@ -55,6 +55,24 @@ def content_hash(summary: str) -> str:
 def format_issued_at(dt: datetime) -> str:
     """Render a receipt instant as YYYY-MM-DDTHH:MM:SS.ffffffZ (§1.3)."""
     return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def parse_issued_at(value: str) -> datetime:
+    """Parse a supplied receipt instant to naive UTC.
+
+    Accepts the §1.3 rendering (``...Z``, with or without microseconds)
+    and any other parseable ISO-8601 timestamp; a naive value is read
+    as UTC, an offset value is converted to UTC. Raises ValueError on
+    anything unparseable. The canonical string is always rendered via
+    ``format_issued_at``, so the parse is normalised, not trusted raw.
+    """
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def canonical_string(

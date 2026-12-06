@@ -41,6 +41,7 @@ SITEMAP_PAGE_PATHS = (
     "/dashboard",
     "/signin",
     "/login",
+    "/verify",
     "/docs",
 )
 
@@ -223,6 +224,10 @@ if WEB_DIST.exists():
 
     @app.get("/login")
     def login_page():
+        return _spa_index()
+
+    @app.get("/verify")
+    def verify_page():
         return _spa_index()
 
     @app.get("/robots.txt")

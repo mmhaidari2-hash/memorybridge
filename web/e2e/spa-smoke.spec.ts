@@ -1,7 +1,7 @@
 /**
  * G14 — one Playwright smoke test over the built dist.
  *
- * The 10 M5 SPA paths (main.py SITEMAP_PAGE_PATHS minus /docs, which is
+ * The 11 SPA paths (main.py SITEMAP_PAGE_PATHS minus /docs, which is
  * the FastAPI Swagger UI, not a SPA page) must each answer 200 and render
  * the right page in a real browser. /billing/cancel is checked too — it
  * is the same BillingResult component as /billing/success, served by the
@@ -22,6 +22,7 @@ const SPA_PATHS: Array<{ path: string; heading: string }> = [
   { path: "/privacy", heading: "Privacy Policy" },
   { path: "/security", heading: "Security Disclosure" },
   { path: "/status", heading: "System Status" },
+  { path: "/verify", heading: "Verify a Receipt" },
   { path: "/billing/success", heading: "Payment received." },
   { path: "/billing/cancel", heading: "Checkout canceled." },
 ];
@@ -92,5 +93,17 @@ test("320px viewport: home and sign-in sheet have no horizontal overflow", async
   const dialog = page.getByRole("dialog", { name: "Sign in — with your API key" });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("lost key can be replaced");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // /verify carries the longest unbroken strings on the site (64-char hex
+  // hashes in the chips) — it must not overflow at 320px either. No live
+  // verdict is asserted here: vite preview has no backend, so the page is
+  // checked in its unsubmitted state; the live valid verdict is the
+  // integration piece's probe.
+  await page.goto("/verify");
+  await expect(page.getByRole("heading", { name: "Verify a Receipt" })).toBeVisible();
+  await page.getByRole("button", { name: "Try the sample receipt" }).click();
+  await expect(page.getByLabel("Parsed receipt fields")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

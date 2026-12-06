@@ -29,6 +29,7 @@ SPA_PAGE_PATHS = [
     "/dashboard",
     "/signin",
     "/login",
+    "/verify",
 ]
 SITEMAP_PAGE_PATHS = [
     "/",
@@ -40,6 +41,7 @@ SITEMAP_PAGE_PATHS = [
     "/dashboard",
     "/signin",
     "/login",
+    "/verify",
     "/docs",
 ]
 

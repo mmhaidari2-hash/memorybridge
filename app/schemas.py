@@ -1,6 +1,9 @@
 from typing import List, Optional
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app import receipts
 
 
 class TokenCreate(BaseModel):
@@ -61,6 +64,50 @@ class MemoryVerifyResponse(BaseModel):
     content_sha256: Optional[str] = None  # stored hash, when a receipt exists
     key_id: Optional[str] = None  # stored key id, when a receipt exists
     issued_at: Optional[str] = None  # stored issued_at, when a receipt exists
+
+
+class PublicVerifyRequest(BaseModel):
+    """A receipt presented for public (unauthenticated) verification.
+
+    Strict format validation only: memory_id must parse as a UUID, the
+    two hashes must be 64 lowercase hex chars, issued_at must parse as
+    an ISO-8601 timestamp. key_id is deliberately NOT format-validated:
+    any non-empty string is accepted and a non-matching version
+    resolves to ``key_unknown`` at verify time. algorithm defaults to
+    "hmac-sha256-v1"; an unexpected value verifies as ``tampered``,
+    never as a 422.
+    """
+
+    memory_id: UUID
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    signature: str = Field(pattern=r"^[0-9a-f]{64}$")
+    key_id: str = Field(min_length=1, max_length=64)
+    issued_at: str
+    algorithm: str = "hmac-sha256-v1"
+
+    @field_validator("issued_at")
+    @classmethod
+    def _issued_at_must_parse(cls, value: str) -> str:
+        try:
+            receipts.parse_issued_at(value)
+        except (ValueError, TypeError):
+            raise ValueError("issued_at must be an ISO-8601 UTC timestamp") from None
+        return value
+
+
+class PublicVerifyResponse(BaseModel):
+    """Public verify verdict. Never carries memory content: no
+    session_token, no summary, no stage, no user_token. content_sha256
+    / key_id / issued_at ECHO the supplied receipt fields (the receipt
+    under test); they are null only for ``no_receipt``."""
+
+    memory_id: str
+    status: str  # "valid" | "tampered" | "no_receipt" | "key_unknown"
+    content_hash_match: Optional[bool] = None
+    signature_valid: Optional[bool] = None
+    content_sha256: Optional[str] = None
+    key_id: Optional[str] = None
+    issued_at: Optional[str] = None
 
 
 class MemoryDeleteResponse(BaseModel):
