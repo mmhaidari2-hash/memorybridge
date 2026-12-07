@@ -220,6 +220,26 @@ def _repair_table_columns(conn) -> None:
                 "key_hash_version INTEGER NOT NULL DEFAULT 1",
             )
 
+    if "stripe_webhook_inbox" in tables:
+        cols = _cols(insp, "stripe_webhook_inbox")
+        if "attempts" not in cols:
+            # Retry bookkeeping for the recovery sweeper (migration 0013).
+            _add_col(
+                conn,
+                "stripe_webhook_inbox",
+                "attempts INTEGER NOT NULL DEFAULT 0",
+            )
+        if "last_error" not in cols:
+            _add_col(conn, "stripe_webhook_inbox", "last_error TEXT NULL")
+        if "updated_at" not in cols:
+            _add_col(conn, "stripe_webhook_inbox", "updated_at TIMESTAMP NULL")
+            conn.execute(
+                text(
+                    "UPDATE stripe_webhook_inbox SET updated_at = created_at "
+                    "WHERE updated_at IS NULL"
+                )
+            )
+
 
 def repair() -> None:
     url = get_database_url()
