@@ -867,6 +867,7 @@ def public_verify_memory(
     )
 
 
+@router.post("/memory/update", response_model=MemoryResponse)
 @router.put("/memory/update", response_model=MemoryResponse)
 def update_memory(
     payload: MemoryUpdate,
