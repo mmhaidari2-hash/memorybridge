@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from app.http_security import DOCS_CSP, HSTS, STRICT_CSP
-from tests.conftest import client
+from tests.conftest import ADMIN_HEADERS, client
 
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
@@ -35,7 +35,10 @@ def _assert_base_security_headers(response):
 
 @pytest.mark.parametrize("path", STRICT_PATHS)
 def test_strict_csp_and_hsts_on_app_routes(path):
-    response = client.get(path)
+    # PR-B: /metrics requires the admin key; its headers are checked
+    # on the authenticated 200 exactly as before.
+    headers = ADMIN_HEADERS if path == "/metrics" else {}
+    response = client.get(path, headers=headers)
     assert response.status_code == 200
     _assert_base_security_headers(response)
     assert response.headers["content-security-policy"] == STRICT_CSP

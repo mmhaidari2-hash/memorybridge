@@ -56,7 +56,7 @@ Base version prefix: `/v1`
 
 - `GET /health` — liveness
 - `GET /ready` — database readiness
-- `GET /metrics` — Prometheus counters
+- `GET /metrics` — Prometheus counters (requires the admin key header; `METRICS_ENABLED=false` returns 404)
 
 Application requests must include:
 
@@ -227,7 +227,7 @@ For horizontal scaling, replace the process-local limiter with Redis (or equival
 - Responses include `X-Request-ID`.
 - HTTP logs contain only method, path, status, duration, and request ID.
 - Audit events record action/outcome/actor/resource without secrets or memory bodies.
-- `/metrics` exposes `memorybridge_requests_total`.
+- `/metrics` exposes `memorybridge_requests_total` and requires the `X-MemoryBridge-Admin-Key` header (monitors must send it); `/health` and `/ready` stay public.
 
 ## Tests
 

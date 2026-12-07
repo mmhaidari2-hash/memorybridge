@@ -138,10 +138,12 @@ def build_rate_limiter() -> RateLimiter:
             client.ping()
             logger.info("rate_limiter_backend=redis")
             return RedisRateLimiter(config, client)
-        except Exception:
-            logger.exception(
-                "redis_rate_limiter_unavailable_falling_back_to_memory url=%s",
-                redis_url,
+        except Exception as exc:
+            # Never log the URL: Redis URLs can embed credentials, and
+            # exception tracebacks from the client can echo it too.
+            logger.error(
+                "redis_rate_limiter_unavailable_falling_back_to_memory error_type=%s",
+                type(exc).__name__,
             )
 
     logger.warning(

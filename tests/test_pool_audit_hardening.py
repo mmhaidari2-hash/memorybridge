@@ -37,6 +37,7 @@ from app.metrics import metrics
 from app.models import AuditEvent
 from main import app
 from tests.conftest import (
+    ADMIN_HEADERS,
     SERVICE_HEADERS,
     USE_POSTGRES,
     TestingSessionLocal,
@@ -257,7 +258,8 @@ def test_metrics_exposes_pool_gauges(api_client, monkeypatch):
     )
     monkeypatch.setattr(db_module, "engine", gauge_engine)
     try:
-        response = client.get("/metrics")
+        # PR-B: /metrics requires the admin key; gauges unchanged.
+        response = client.get("/metrics", headers=ADMIN_HEADERS)
     finally:
         gauge_engine.dispose()
         os.unlink(tmp.name)
@@ -281,6 +283,6 @@ def test_metrics_without_pool_gauges_for_static_pool(api_client):
     """
     if USE_POSTGRES:
         pytest.skip("SQLite StaticPool only; PG mode uses a QueuePool")
-    response = client.get("/metrics")
+    response = client.get("/metrics", headers=ADMIN_HEADERS)
     assert response.status_code == 200
     assert "memorybridge_db_pool_size" not in response.text

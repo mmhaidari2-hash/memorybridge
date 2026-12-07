@@ -3,7 +3,9 @@ from contextlib import asynccontextmanager
 import logging
 import threading
 
-from fastapi import Depends, FastAPI, Request, Response
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +20,7 @@ from app.http_security import SecurityHeadersMiddleware
 from app.metrics import metrics
 from app.observability import RequestLoggingMiddleware
 from app.request_limits import RequestSizeLimitMiddleware
+from app.service_auth import verify_admin_api_key
 from app.validation_errors import register_validation_error_handler
 from routers import admin, auth, billing, key_recovery, memory
 
@@ -147,11 +150,27 @@ def readiness(response: Response, db: Session = Depends(get_db)):
     return {"status": "ready"}
 
 
+def _metrics_admin(
+    request: Request,
+    x_memorybridge_admin_key: Optional[str] = Header(default=None),
+) -> str:
+    """Gate for /metrics (auth hardening, PR-B).
+
+    Metrics expose operational internals (pool state, audit backlog,
+    request counters), so the endpoint requires the admin key like
+    every /v1/admin route — external monitors must send
+    ``X-MemoryBridge-Admin-Key``. ``METRICS_ENABLED=false`` keeps its
+    historic behaviour exactly (404, checked first so a disabled
+    endpoint stays indistinguishable from an absent one and never
+    demands credentials). /health and /ready stay public.
+    """
+    if not get_settings().metrics_enabled:
+        raise HTTPException(status_code=404)
+    return verify_admin_api_key(request, x_memorybridge_admin_key)
+
+
 @app.get("/metrics")
-def prometheus_metrics():
-    settings = get_settings()
-    if not settings.metrics_enabled:
-        return Response(status_code=404)
+def prometheus_metrics(_admin: str = Depends(_metrics_admin)):
     return PlainTextResponse(metrics.render_prometheus(), media_type="text/plain; version=0.0.4")
 
 
