@@ -333,7 +333,11 @@ def _verify_rapidapi_request(
             detail="RapidAPI channel is disabled",
         )
     # Constant-time compare; the presented secret is never logged.
-    if not hmac.compare_digest(presented_secret, expected_secret):
+    # Compare as bytes: compare_digest raises TypeError on non-ASCII str,
+    # and a raw non-ASCII header byte must be a clean 403, not a 500.
+    if not hmac.compare_digest(
+        presented_secret.encode("utf-8"), expected_secret.encode("utf-8")
+    ):
         _rapidapi_reject(
             db,
             ip=ip,

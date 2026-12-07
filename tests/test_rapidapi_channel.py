@@ -280,3 +280,18 @@ def test_public_verify_still_works_without_auth(api_client):
     caught = client.post("/v1/memory/public-verify", json=tampered)
     assert caught.status_code == 200, caught.text
     assert caught.json()["status"] == "tampered"
+
+
+def test_non_ascii_proxy_secret_is_403_not_500():
+    """A raw non-ASCII byte in the proxy-secret header must be a clean
+    403 (counted as a failed auth attempt), never a 500: compare_digest
+    raises TypeError on non-ASCII str, so the compare runs on bytes."""
+    resp = client.post(
+        "/v1/memory/store",
+        json={"user_token": "nonascii-user-0123456789abcde", "summary": "x"},
+        headers={
+            b"X-RapidAPI-Proxy-Secret": b"s\xe9cret-non-ascii-0123456789",
+            b"X-RapidAPI-User": b"alice",
+        },
+    )
+    assert resp.status_code == 403, resp.text
