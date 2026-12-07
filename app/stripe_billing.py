@@ -427,7 +427,7 @@ def _ts_to_dt(value: Any) -> Optional[datetime]:
         return None
     try:
         return datetime.fromtimestamp(int(value), tz=timezone.utc).replace(tzinfo=None)
-    except (TypeError, ValueError, OSError):
+    except (TypeError, ValueError, OSError, OverflowError):
         return None
 
 
@@ -549,7 +549,13 @@ def apply_subscription_snapshot(
             return None
 
     if plan_code:
-        plan = get_plan_by_code(db, plan_code)
+        # commit=False: this runs inside webhook event processing, after
+        # _claim_event inserted the claim row. A commit here would persist
+        # the claim before the handler finishes; if a later step raised,
+        # Stripe's redelivery would be discarded as a duplicate and the
+        # event's effects would never complete. The claim and the effects
+        # must commit atomically at the end of _process_stripe_event.
+        plan = get_plan_by_code(db, plan_code, commit=False)
         sub.plan_id = plan.id
 
     # Idempotent field writes — same values are no-ops for state corruption.
@@ -572,23 +578,37 @@ def apply_subscription_snapshot(
 
 
 def _claim_event(db: Session, event_id: str, event_type: str) -> bool:
-    """Return True if this worker should process the event (first claim wins)."""
+    """Return True if this worker should process the event (first claim wins).
+
+    The claim row is only flushed, never committed here: it must commit
+    atomically with the handler's effects at the end of
+    ``_process_stripe_event``. If processing fails and rolls back, the
+    claim disappears with it and Stripe's redelivery is processed instead
+    of being discarded as a duplicate.
+
+    No savepoint (``begin_nested``) is used: on SQLite a savepoint release
+    with no outer DBAPI transaction commits for real, which would persist
+    the claim before the handler runs (B9-1). A plain flush + rollback on
+    IntegrityError has the same first-claim-wins semantics on both
+    backends; the claim is the first write of event processing, so the
+    rollback discards nothing else.
+    """
     if not event_id:
         return True
     existing = db.query(StripeWebhookEvent).filter(StripeWebhookEvent.id == event_id).first()
     if existing:
         return False
+    db.add(
+        StripeWebhookEvent(
+            id=event_id,
+            event_type=event_type,
+            created_at=utc_now(),
+        )
+    )
     try:
-        with db.begin_nested():
-            db.add(
-                StripeWebhookEvent(
-                    id=event_id,
-                    event_type=event_type,
-                    created_at=utc_now(),
-                )
-            )
-            db.flush()
+        db.flush()
     except IntegrityError:
+        db.rollback()
         return False
     return True
 
@@ -883,7 +903,7 @@ def _process_stripe_event(db: Session, event: Any) -> Dict[str, Any]:
     if event_created is not None:
         try:
             event_created = int(event_created)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             event_created = None
 
     if not _claim_event(db, event_id, event_type):

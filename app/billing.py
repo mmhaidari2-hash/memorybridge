@@ -108,8 +108,8 @@ def _ensure_plans_body(db: Session, *, settings, commit: bool) -> None:
         db.flush()
 
 
-def get_plan_by_code(db: Session, code: str) -> Plan:
-    ensure_plans(db)
+def get_plan_by_code(db: Session, code: str, *, commit: bool = True) -> Plan:
+    ensure_plans(db, commit=commit)
     plan = db.query(Plan).filter(Plan.code == code).first()
     if not plan:
         raise HTTPException(status_code=404, detail=f"Unknown plan: {code}")

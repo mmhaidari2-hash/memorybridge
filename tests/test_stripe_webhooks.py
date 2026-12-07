@@ -162,6 +162,82 @@ def test_checkout_completed_alone_does_not_activate_plan():
         assert sub.last_stripe_event_ts == 1_700_000_200
 
 
+def test_failed_event_processing_does_not_persist_claim_so_redelivery_works():
+    """The event claim must commit atomically with the handler's effects.
+
+    Regression (B9-3): apply_subscription_snapshot used to reach
+    get_plan_by_code -> ensure_plans(commit=True), committing the
+    _claim_event row mid-event. If a later handler step raised, the claim
+    survived, Stripe's redelivery was discarded as a duplicate, and the
+    subscription state was left partially applied forever.
+    """
+    reset_database()
+    tenant_id = _seed_tenant()
+    # Drain the async audit writer first: on SQLite/StaticPool every
+    # session shares one connection, so a stray audit commit landing
+    # mid-event would persist the claim for an unrelated reason and make
+    # this test meaningless. On Postgres sessions are isolated and this
+    # is a no-op safeguard.
+    from app.audit import flush_audit
+
+    assert flush_audit(timeout=5)
+
+    created_event = {
+        "id": "evt_test_atomic_1",
+        "type": "customer.subscription.created",
+        "created": 1_700_000_300,
+        "data": {
+            "object": {
+                "id": "sub_atomic_1",
+                "customer": "cus_atomic_1",
+                "status": "active",
+                "metadata": {"tenant_id": tenant_id, "plan_code": "starter"},
+            }
+        },
+    }
+
+    real_record_audit = stripe_billing.record_audit
+    calls = {"n": 0}
+
+    def flaky_record_audit(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated failure after snapshot applied")
+        return real_record_audit(*args, **kwargs)
+
+    with patch.object(stripe_billing, "record_audit", flaky_record_audit):
+        with pytest.raises(RuntimeError):
+            stripe_billing.process_stripe_event(created_event)
+
+    # The claim must NOT have persisted: no event row, plan still free.
+    with TestingSessionLocal() as db:
+        assert (
+            db.query(StripeWebhookEvent)
+            .filter(StripeWebhookEvent.id == "evt_test_atomic_1")
+            .count()
+            == 0
+        )
+        sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
+        plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
+        assert plan.code == "free"
+
+    # Stripe redelivers: the event processes fully this time.
+    result = stripe_billing.process_stripe_event(created_event)
+    assert result["duplicate"] is False
+    with TestingSessionLocal() as db:
+        sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
+        plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
+        assert plan.code == "starter"
+        assert sub.status == "active"
+        assert sub.stripe_subscription_id == "sub_atomic_1"
+        assert (
+            db.query(StripeWebhookEvent)
+            .filter(StripeWebhookEvent.id == "evt_test_atomic_1")
+            .count()
+            == 1
+        )
+
+
 def test_subscription_deleted_and_payment_failed_states():
     reset_database()
     tenant_id = _seed_tenant()
@@ -1286,6 +1362,10 @@ def test_ts_to_dt_invalid_inputs_return_none():
     assert stripe_billing._ts_to_dt(object()) is None
     assert stripe_billing._ts_to_dt("1700000000") == datetime(2023, 11, 14, 22, 13, 20)
     assert stripe_billing._ts_to_dt(1_700_000_000) == datetime(2023, 11, 14, 22, 13, 20)
+    # int(float('inf')) raises OverflowError, not ValueError — must not escape.
+    assert stripe_billing._ts_to_dt(float("inf")) is None
+    assert stripe_billing._ts_to_dt(float("-inf")) is None
+    assert stripe_billing._ts_to_dt(float("nan")) is None
 
 
 def test_map_stripe_subscription_status():
@@ -1531,3 +1611,4 @@ def test_read_webhook_payload_missing_signature_returns_400():
         asyncio.run(stripe_billing.read_webhook_payload(FakeRequest()))
     assert excinfo.value.status_code == 400
     assert excinfo.value.detail == "Missing Stripe-Signature header"
+
