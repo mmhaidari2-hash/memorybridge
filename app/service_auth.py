@@ -1,14 +1,26 @@
+import hashlib
 import hmac
 import logging
+import re
+import secrets
 from typing import Optional
 
 from fastapi import Depends, Header, HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit import record_audit
 from app.auth_context import AuthContext
 from app.auth_rate_limit import auth_fail_limiter, client_ip
+from app.billing import (
+    current_period_key,
+    ensure_plans,
+    ensure_subscription,
+    get_plan_by_code,
+    period_bounds,
+)
 from app.config import (
+    CURRENT_API_KEY_HASH_VERSION,
     api_key_prefix,
     get_settings,
     hash_service_api_key,
@@ -16,7 +28,7 @@ from app.config import (
     verify_service_api_key_hash,
 )
 from app.database import get_db
-from app.models import ServiceApiKey, Tenant, utc_now
+from app.models import Plan, ServiceApiKey, Tenant, utc_now
 from app.rate_limit import rate_limiter
 from app.bootstrap import ensure_default_tenant
 
@@ -113,9 +125,306 @@ def _compare_hash(supplied_hash: str, expected_hash: str) -> bool:
     return hmac.compare_digest(supplied_hash, expected_hash)
 
 
+# --- RapidAPI marketplace channel -------------------------------------
+# Rapid's runtime proxies every marketplace request and injects:
+#   X-RapidAPI-Proxy-Secret — shared secret proving the request really
+#     came through the marketplace (the only trustworthy signal; the
+#     user/subscription headers alone are spoofable by anyone who finds
+#     the origin).
+#   X-RapidAPI-User — the subscriber's marketplace username.
+#   X-RapidAPI-Subscription — the subscriber's current plan name.
+# A verified subscriber is auto-provisioned a tenant on first sight and
+# authenticated through an internal service key that never leaves the
+# server. The direct x-memorybridge-key path below is unchanged.
+
+_RAPIDAPI_PLAN_MAP = {
+    "BASIC": "free",
+    "PRO": "starter",
+    "ULTRA": "growth",
+    "MEGA": "growth",
+    "CUSTOM": "free",
+}
+
+_RAPIDAPI_SLUG_MAX = 100
+
+
+def _rapidapi_key_name(user: str) -> str:
+    """Internal-key name marking a tenant as owned by this RapidAPI user."""
+    return f"rapidapi:{user}"[:200]
+
+
+def _rapidapi_slug_candidates(user: str) -> list[str]:
+    base = re.sub(r"[^a-z0-9]+", "-", user.lower()).strip("-")
+    if not base:
+        base = hashlib.sha256(user.encode("utf-8")).hexdigest()[:12]
+    slug = f"rapidapi-{base}"[:_RAPIDAPI_SLUG_MAX].rstrip("-")
+    digest = hashlib.sha256(user.encode("utf-8")).hexdigest()[:8]
+    suffixed = f"{slug[: _RAPIDAPI_SLUG_MAX - 9].rstrip('-')}-{digest}"
+    return [slug, suffixed]
+
+
+def _rapidapi_tenant_for_slug(db: Session, slug: str, user: str) -> Optional[Tenant]:
+    """Return the tenant at ``slug`` only if it belongs to ``user``.
+
+    Ownership is the internal key named ``rapidapi:<user>``. A slug held
+    by anyone else (a direct signup, another marketplace user whose name
+    sanitizes the same way) is a collision, not a match.
+    """
+    tenant = db.query(Tenant).filter(Tenant.slug == slug).first()
+    if tenant is None:
+        return None
+    owned = (
+        db.query(ServiceApiKey.id)
+        .filter(
+            ServiceApiKey.tenant_id == tenant.id,
+            ServiceApiKey.name == _rapidapi_key_name(user),
+        )
+        .first()
+    )
+    return tenant if owned is not None else None
+
+
+def _rapidapi_reject(
+    db: Session,
+    *,
+    ip: str,
+    request: Request,
+    reason: str,
+    detail: str,
+    tenant_id: Optional[str] = None,
+    key_prefix: Optional[str] = None,
+    key_id: Optional[str] = None,
+    status_code: int = 403,
+) -> None:
+    auth_fail_limiter.record(ip)
+    _audit_or_log_auth_failure(
+        db,
+        tenant_id=tenant_id,
+        key_prefix=key_prefix,
+        key_id=key_id,
+        request=request,
+        reason=reason,
+    )
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
+def _provision_rapidapi_tenant(
+    db: Session, *, user: str, plan_code: str
+) -> tuple[Tenant, ServiceApiKey, bool]:
+    """Find or create the tenant + internal key for a RapidAPI user.
+
+    Idempotent: the slug lookup runs first, and creation happens inside
+    a savepoint so a concurrent first request that wins the slug race
+    is re-read instead of 500ing. All writes flush with commit=False
+    semantics; the caller commits provisioning, plan sync, and
+    last_used_at as one unit. Returns (tenant, key, created).
+    """
+    for slug in _rapidapi_slug_candidates(user):
+        tenant = _rapidapi_tenant_for_slug(db, slug, user)
+        if tenant is not None:
+            key = (
+                db.query(ServiceApiKey)
+                .filter(
+                    ServiceApiKey.tenant_id == tenant.id,
+                    ServiceApiKey.name == _rapidapi_key_name(user),
+                )
+                .first()
+            )
+            if key is None:
+                # Tenant exists but its internal key is gone (partial
+                # provisioning): mint a fresh internal key. A revoked
+                # key row still exists and is handled by the caller.
+                key = _mint_rapidapi_key(db, tenant.id, user)
+            return tenant, key, False
+        if db.query(Tenant.id).filter(Tenant.slug == slug).first() is not None:
+            continue  # slug held by someone else — try the suffixed one
+
+        ensure_plans(db, commit=False)
+        tenant = Tenant(
+            name=f"RapidAPI {user}"[:200],
+            slug=slug,
+            status="active",
+        )
+        try:
+            with db.begin_nested():
+                db.add(tenant)
+                db.flush()
+                ensure_subscription(db, tenant.id, plan_code=plan_code, commit=False)
+                key = _mint_rapidapi_key(db, tenant.id, user)
+        except IntegrityError:
+            winner = _rapidapi_tenant_for_slug(db, slug, user)
+            if winner is None:
+                continue
+            key = (
+                db.query(ServiceApiKey)
+                .filter(
+                    ServiceApiKey.tenant_id == winner.id,
+                    ServiceApiKey.name == _rapidapi_key_name(user),
+                )
+                .first()
+            )
+            return winner, key, False
+        return tenant, key, True
+
+    # Both candidates collided with non-owned tenants (vanishingly
+    # unlikely): fail closed rather than attach to a stranger's tenant.
+    raise HTTPException(status_code=403, detail="RapidAPI authentication failed")
+
+
+def _mint_rapidapi_key(db: Session, tenant_id: str, user: str) -> ServiceApiKey:
+    # Generated server-side, stored only as its v2 hash, never returned
+    # or logged — the marketplace subscriber never sees this key.
+    plaintext = f"mbs_{secrets.token_urlsafe(32)}"
+    key = ServiceApiKey(
+        tenant_id=tenant_id,
+        name=_rapidapi_key_name(user),
+        key_prefix=api_key_prefix(plaintext),
+        key_hash=hash_service_api_key(plaintext),
+        key_hash_version=CURRENT_API_KEY_HASH_VERSION,
+        status="active",
+    )
+    db.add(key)
+    db.flush()
+    return key
+
+
+def _sync_rapidapi_plan(db: Session, tenant_id: str, plan_code: str) -> None:
+    """Make the tenant's plan follow the marketplace subscription header.
+
+    Flush-only (commit=False semantics): the caller commits plan sync
+    together with provisioning and last_used_at. Stripe identifiers on
+    the subscription row are left untouched.
+    """
+    sub = ensure_subscription(db, tenant_id, plan_code=plan_code, commit=False)
+    current = db.query(Plan).filter(Plan.id == sub.plan_id).first()
+    if current is not None and current.code == plan_code and sub.status in {
+        "active",
+        "trialing",
+    }:
+        return
+    plan = get_plan_by_code(db, plan_code, commit=False)
+    start, end = period_bounds(current_period_key())
+    sub.plan_id = plan.id
+    sub.status = "active"
+    sub.current_period_start = start
+    sub.current_period_end = end
+    sub.updated_at = utc_now()
+    db.add(sub)
+    db.flush()
+
+
+def _verify_rapidapi_request(
+    request: Request,
+    db: Session,
+    *,
+    ip: str,
+    presented_secret: str,
+    presented_user: Optional[str],
+    presented_subscription: Optional[str],
+) -> AuthContext:
+    settings = get_settings()
+    expected_secret = settings.rapidapi_proxy_secret
+    if not expected_secret:
+        _rapidapi_reject(
+            db,
+            ip=ip,
+            request=request,
+            reason="rapidapi_channel_disabled",
+            detail="RapidAPI channel is disabled",
+        )
+    # Constant-time compare; the presented secret is never logged.
+    if not hmac.compare_digest(presented_secret, expected_secret):
+        _rapidapi_reject(
+            db,
+            ip=ip,
+            request=request,
+            reason="rapidapi_proxy_secret_mismatch",
+            detail="RapidAPI authentication failed",
+        )
+
+    user = (presented_user or "").strip()
+    if not user:
+        _rapidapi_reject(
+            db,
+            ip=ip,
+            request=request,
+            reason="rapidapi_missing_user",
+            detail="RapidAPI authentication failed",
+        )
+
+    subscription = (presented_subscription or "BASIC").strip().upper()
+    plan_code = _RAPIDAPI_PLAN_MAP.get(subscription, "free")
+
+    tenant, key, created = _provision_rapidapi_tenant(
+        db, user=user, plan_code=plan_code
+    )
+
+    if key.status != "active":
+        # Mirror the direct DB-key path: a revoked internal key is a
+        # 401, audited against the identifiable tenant.
+        _rapidapi_reject(
+            db,
+            ip=ip,
+            request=request,
+            reason="key_not_active",
+            detail="Invalid service API key",
+            tenant_id=tenant.id,
+            key_prefix=key.key_prefix,
+            key_id=key.id,
+            status_code=401,
+        )
+    if tenant.status != "active":
+        _rapidapi_reject(
+            db,
+            ip=ip,
+            request=request,
+            reason="tenant_not_active",
+            detail="Tenant is not active",
+            tenant_id=tenant.id,
+            key_prefix=key.key_prefix,
+            key_id=key.id,
+        )
+
+    _sync_rapidapi_plan(db, tenant.id, plan_code)
+
+    if not _tenant_rate_limit_exempt(request):
+        rate_limiter.check(key.key_hash)
+    key.last_used_at = utc_now()
+    db.add(key)
+    # One commit for provisioning + plan sync + last_used_at, mirroring
+    # the direct DB-key path's commit of last_used_at in auth.
+    db.commit()
+
+    if created:
+        record_audit(
+            tenant_id=tenant.id,
+            actor_type="rapidapi",
+            actor_id=key.key_prefix,
+            action="rapidapi.tenant_provisioned",
+            outcome="success",
+            resource_type="tenant",
+            resource_id=tenant.id,
+            request_id=request.headers.get("X-Request-ID"),
+        )
+
+    ctx = AuthContext(
+        tenant_id=tenant.id,
+        tenant_slug=tenant.slug,
+        key_source="rapidapi",
+        key_id=key.id,
+        key_hash=key.key_hash,
+        key_prefix=key.key_prefix,
+    )
+    request.state.auth = ctx
+    return ctx
+
+
 def verify_service_api_key(
     request: Request,
     x_memorybridge_key: Optional[str] = Header(default=None),
+    x_rapidapi_proxy_secret: Optional[str] = Header(default=None),
+    x_rapidapi_user: Optional[str] = Header(default=None),
+    x_rapidapi_subscription: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ) -> AuthContext:
     # S3 (F3): failed-auth bucket, checked BEFORE any key hashing or DB
@@ -126,6 +435,20 @@ def verify_service_api_key(
     # touching it. A 429 here carries Retry-After.
     ip = client_ip(request)
     auth_fail_limiter.check(ip)
+
+    # RapidAPI marketplace traffic: the proxy-secret header's presence
+    # selects the marketplace path (verified + auto-provisioned there).
+    # Requests without it fall through to the direct key path below,
+    # byte-for-byte unchanged.
+    if x_rapidapi_proxy_secret is not None:
+        return _verify_rapidapi_request(
+            request,
+            db,
+            ip=ip,
+            presented_secret=x_rapidapi_proxy_secret,
+            presented_user=x_rapidapi_user,
+            presented_subscription=x_rapidapi_subscription,
+        )
 
     if not x_memorybridge_key:
         auth_fail_limiter.record(ip)

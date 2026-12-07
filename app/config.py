@@ -62,6 +62,12 @@ class Settings:
     receipt_signing_keyring: ReceiptSigningKeyring | None
     env_service_key_hashes: FrozenSet[str]
     admin_api_key_hash: str | None
+    # RapidAPI marketplace channel: the proxy secret Rapid's runtime
+    # sends as X-RapidAPI-Proxy-Secret. None = channel disabled (any
+    # request presenting the header is rejected). The raw value is
+    # compared directly (it is a shared secret from the provider
+    # dashboard, not a key we issue), so it is never hashed or logged.
+    rapidapi_proxy_secret: str | None
     token_hash_pepper: bytes
     rate_limit: RateLimitSettings
     # S3: failed-auth bucket (checked before any key hashing/lookup).
@@ -275,6 +281,15 @@ def _parse_admin_key(pepper: bytes) -> str | None:
     return _hash_api_key_v2(raw, pepper)
 
 
+def _parse_rapidapi_proxy_secret() -> str | None:
+    raw = os.getenv("RAPIDAPI_PROXY_SECRET", "").strip()
+    if not raw:
+        return None
+    if len(raw) < 16:
+        raise RuntimeError("RAPIDAPI_PROXY_SECRET must be at least 16 characters")
+    return raw
+
+
 def _parse_pepper() -> bytes:
     """
     Optional HMAC pepper for credential hashing.
@@ -388,6 +403,7 @@ def get_settings() -> Settings:
         receipt_signing_keyring=_parse_receipt_signing_keyring(),
         env_service_key_hashes=_parse_env_service_keys(pepper),
         admin_api_key_hash=_parse_admin_key(pepper),
+        rapidapi_proxy_secret=_parse_rapidapi_proxy_secret(),
         token_hash_pepper=pepper,
         rate_limit=_parse_rate_limit(),
         auth_fail_rate_limit=_parse_auth_fail_rate_limit(),

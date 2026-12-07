@@ -9,7 +9,7 @@ from dataclasses import dataclass
 class AuthContext:
     tenant_id: str
     tenant_slug: str
-    key_source: str  # "env" | "db"
+    key_source: str  # "env" | "db" | "rapidapi"
     key_id: str | None
     key_hash: str
     key_prefix: str | None
