@@ -118,7 +118,24 @@ def test_memory_quota_returns_402():
         headers=SERVICE_HEADERS,
     )
     assert second.status_code == 402
-    assert second.json()["detail"]["error"] == "memory_quota_exceeded"
+    detail = second.json()["detail"]
+    assert detail["error"] == "memory_quota_exceeded"
+    # The message must say reads still work, and keep limit/usage/upgrade.
+    assert "still works" in detail["message"]
+    assert detail["memories_limit"] == 1
+    assert detail["memories_used"] == 1
+    assert detail["upgrade"] == "/v1/billing/checkout"
+    # And reads really do still work at the cap.
+    recall = client.post(
+        "/v1/memory/recall",
+        json={
+            "user_token": user,
+            "session_token": first.json()["session_token"],
+        },
+        headers=SERVICE_HEADERS,
+    )
+    assert recall.status_code == 200
+    assert recall.json()["summary"] == "one"
 
 
 def test_admin_can_upgrade_plan_offline():

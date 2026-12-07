@@ -498,3 +498,81 @@ def test_public_verify_rate_limited(api_client):
     finally:
         rate_limiter.config = original_config
         rate_limiter.reset()
+
+# --- superseded --------------------------------------------------------------
+#
+# A genuine receipt presented after the memory was legitimately updated
+# is "superseded", not "tampered": the signature proves the server
+# issued it, and it still proves the issuance-time content. Real
+# tampering stays "tampered" (flipped signature below; content changed
+# under the CURRENT receipt is test_public_verify_tampered_content).
+
+
+def _update(user_token, session_token, summary):
+    resp = client.put(
+        "/v1/memory/update",
+        json={
+            "user_token": user_token,
+            "session_token": session_token,
+            "summary": summary,
+        },
+        headers=SERVICE_HEADERS,
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def test_public_verify_old_receipt_after_update_is_superseded(api_client):
+    user_token = _create_user_token()
+    stored = _store("Original allergy note", user_token)
+    record_id = _record().id
+    updated = _update(user_token, stored["session_token"], "Updated allergy note")
+    assert (
+        updated["receipt"]["content_sha256"]
+        != stored["receipt"]["content_sha256"]
+    )
+
+    resp = _public_verify(_receipt_body(record_id, stored["receipt"]))
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "superseded"
+    assert body["signature_valid"] is True
+    assert body["content_hash_match"] is False
+    assert _audit_rows("memory.public_verify", "superseded")
+
+    # The current receipt still verifies valid.
+    resp = _public_verify(_receipt_body(record_id, updated["receipt"]))
+    assert resp.json()["status"] == "valid"
+
+
+def test_public_verify_superseded_receipt_with_flipped_signature_is_tampered(
+    api_client,
+):
+    user_token = _create_user_token()
+    stored = _store("Before the update", user_token)
+    record_id = _record().id
+    _update(user_token, stored["session_token"], "After the update")
+
+    sig = stored["receipt"]["signature"]
+    flipped = ("0" if sig[0] != "0" else "1") + sig[1:]
+    resp = _public_verify(
+        _receipt_body(record_id, stored["receipt"], signature=flipped)
+    )
+    body = resp.json()
+    assert body["status"] == "tampered"
+    assert body["signature_valid"] is False
+
+
+def test_public_verify_update_back_to_same_text_old_receipt_is_valid(api_client):
+    user_token = _create_user_token()
+    stored = _store("Same text throughout", user_token)
+    record_id = _record().id
+    _update(user_token, stored["session_token"], "Different text")
+    _update(user_token, stored["session_token"], "Same text throughout")
+
+    resp = _public_verify(_receipt_body(record_id, stored["receipt"]))
+    body = resp.json()
+    # The content matches what the old receipt attests again.
+    assert body["status"] == "valid"
+    assert body["content_hash_match"] is True
+    assert body["signature_valid"] is True

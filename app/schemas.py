@@ -102,7 +102,7 @@ class PublicVerifyResponse(BaseModel):
     under test); they are null only for ``no_receipt``."""
 
     memory_id: str
-    status: str  # "valid" | "tampered" | "no_receipt" | "key_unknown"
+    status: str  # "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown"
     content_hash_match: Optional[bool] = None
     signature_valid: Optional[bool] = None
     content_sha256: Optional[str] = None
