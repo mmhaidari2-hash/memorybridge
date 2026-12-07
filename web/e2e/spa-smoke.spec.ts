@@ -1,8 +1,8 @@
 /**
  * G14 — one Playwright smoke test over the built dist.
  *
- * The 11 SPA paths (main.py SITEMAP_PAGE_PATHS minus /docs, which is
- * the FastAPI Swagger UI, not a SPA page) must each answer 200 and render
+ * The SPA paths served by main.py's fallback (/docs is the FastAPI
+ * Swagger UI, not a SPA page) must each answer 200 and render
  * the right page in a real browser. /billing/cancel is checked too — it
  * is the same BillingResult component as /billing/success, served by the
  * same fallback. The 320px check at the end is the only true viewport

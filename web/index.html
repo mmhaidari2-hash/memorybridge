@@ -9,12 +9,18 @@
       name="description"
       content="MemoryBridge — the permanent memory infrastructure for AI agents. Encrypted, exact-recall memory with AES-256 — every operation logged to an audit trail. Deployable self-hosted or cloud-managed."
     />
+    <!-- Static defaults for "/" (the pre-JS / crawler view). App.tsx
+         updates title, description, og:* and the canonical per route
+         after mount; the canonical href is rewritten to the serving
+         origin, so self-hosted copies point at themselves. -->
+    <link rel="canonical" href="https://memorybridge-api-production.up.railway.app/" />
     <meta property="og:title" content="MemoryBridge — The Permanent Memory Infrastructure for AI Agents" />
     <meta
       property="og:description"
       content="Your agents never forget. Encrypted, exact-recall memory with AES-256 — every operation logged to an audit trail. Built for scale, deployable self-hosted or cloud-managed."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://memorybridge-api-production.up.railway.app/" />
     <title>MemoryBridge — The Permanent Memory Infrastructure for AI Agents</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

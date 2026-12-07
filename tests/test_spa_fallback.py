@@ -31,16 +31,18 @@ SPA_PAGE_PATHS = [
     "/login",
     "/verify",
 ]
+# PR-G (frontend + SEO hardening): the sitemap lists real content
+# pages only. /quickstart and /dashboard are the landing page
+# scrolled to a section (duplicate content), /signin and /login are
+# the landing page with the sign-in sheet open — all four are still
+# served by the SPA fallback (SPA_PAGE_PATHS above) but no longer
+# advertised to crawlers. /docs stays: it is the real API reference.
 SITEMAP_PAGE_PATHS = [
     "/",
     "/terms",
     "/privacy",
     "/security",
     "/status",
-    "/quickstart",
-    "/dashboard",
-    "/signin",
-    "/login",
     "/verify",
     "/docs",
 ]
@@ -81,6 +83,27 @@ def test_robots_txt_is_real_robots_txt_not_spa():
     assert "<!doctype html" not in response.text.lower()
 
 
+def test_robots_txt_sitemap_url_is_absolute():
+    # PR-G: the Sitemap directive must be an absolute URL built from
+    # PUBLIC_BASE_URL — crawlers ignore a relative "/sitemap.xml".
+    _require_web_dist()
+    from app.config import get_settings
+
+    response = client.get("/robots.txt")
+    assert response.status_code == 200
+    sitemap_lines = [
+        line for line in response.text.splitlines() if line.startswith("Sitemap:")
+    ]
+    assert len(sitemap_lines) == 1
+    sitemap_url = sitemap_lines[0].removeprefix("Sitemap:").strip()
+    parsed = urlparse(sitemap_url)
+    assert parsed.scheme in ("http", "https")
+    assert parsed.netloc
+    assert parsed.path == "/sitemap.xml"
+    expected = f"{get_settings().public_base_url.rstrip('/')}/sitemap.xml"
+    assert sitemap_url == expected
+
+
 def test_sitemap_xml_is_valid_xml_listing_public_pages():
     _require_web_dist()
     response = client.get("/sitemap.xml")
@@ -97,6 +120,10 @@ def test_sitemap_xml_is_valid_xml_listing_public_pages():
     # A real sitemap needs absolute URLs in <loc>.
     assert all(urlparse(loc).scheme in ("http", "https") for loc in locs)
     assert {urlparse(loc).path for loc in locs} == set(SITEMAP_PAGE_PATHS)
+    # PR-G: landing-page scroll targets and sign-in shells are served
+    # by the SPA fallback but must not be advertised to crawlers.
+    listed = {urlparse(loc).path for loc in locs}
+    assert listed.isdisjoint({"/quickstart", "/dashboard", "/signin", "/login"})
 
 
 def test_unknown_path_still_404s_with_json_detail():
