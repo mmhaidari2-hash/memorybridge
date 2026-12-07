@@ -52,7 +52,7 @@ const RECEIPT = {
 };
 
 function verdictResponse(
-  status: "valid" | "tampered" | "no_receipt" | "key_unknown",
+  status: "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown",
   overrides: Record<string, unknown> = {},
 ) {
   return {
@@ -194,6 +194,26 @@ describe("VerifyPage verdicts (mocked fetch)", () => {
     expect(status).toHaveTextContent(/Content hash: match/);
     expect(status).toHaveTextContent(/Signature: match/);
     expect(status).toHaveTextContent(RECEIPT.memory_id);
+  });
+
+  it("superseded explains the memory was updated after issuance", async () => {
+    renderVerify();
+    mockResponse(
+      200,
+      verdictResponse("superseded", {
+        content_hash_match: false,
+        signature_valid: true,
+      }),
+    );
+    pasteReceipt(RECEIPT);
+    await submit();
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(/Superseded/),
+    );
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/updated after it was issued/);
+    expect(status).toHaveTextContent(/Signature: match/);
+    expect(status).toHaveTextContent(/Content hash: mismatch/);
   });
 
   it("tampered with a content-hash mismatch says which check failed", async () => {

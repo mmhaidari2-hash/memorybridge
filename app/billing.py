@@ -365,7 +365,7 @@ def _enforce_and_meter_body(db: Session, tenant_id: str, *, creating_memory: boo
                 status_code=402,
                 detail={
                     "error": "memory_quota_exceeded",
-                    "message": "Stored memory quota exceeded. Upgrade your plan.",
+                    "message": "Stored memory quota exceeded. Reading and updating existing memories still works; upgrade your plan to store new memories.",
                     "plan_code": plan.code,
                     "memories_limit": plan.max_memories,
                     "memories_used": memory_count,

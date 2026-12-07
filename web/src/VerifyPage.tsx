@@ -29,7 +29,7 @@ export type ReceiptFields = {
 
 type VerifyVerdict = {
   memory_id: string;
-  status: "valid" | "tampered" | "no_receipt" | "key_unknown";
+  status: "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown";
   content_hash_match: boolean | null;
   signature_valid: boolean | null;
   content_sha256: string | null;
@@ -240,7 +240,9 @@ export function VerifyPageContent() {
           The bytes stored under this memory are byte-identical to the bytes the
           server received when the memory was stored (or last updated), for this
           record. The receipt was issued by a holder of the signing key — this
-          server — at the recorded time.
+          server — at the recorded time. A receipt from before an update comes
+          back as &ldquo;superseded&rdquo;: still genuine, and it still proves
+          what the memory contained when that receipt was issued.
         </p>
       </section>
 
@@ -449,13 +451,42 @@ function VerifyResult({
       </div>
     );
   }
+  if (verdict.status === "superseded") {
+    return (
+      <div className="verify-result verify-result-amber" role="status">
+        <p>
+          <strong>Superseded.</strong> This receipt is genuine — its signature
+          checks out — but the memory was updated after it was issued, so the
+          stored content no longer matches it. The receipt still proves what
+          the memory contained at the time it was issued.
+        </p>
+        <ul>
+          <CheckRow label="Signature" ok={verdict.signature_valid} />
+          <CheckRow label="Content hash" ok={verdict.content_hash_match} />
+        </ul>
+        <p className="verify-meta">
+          Memory <code>{verdict.memory_id}</code>
+          {verdict.key_id ? (
+            <>
+              {" · "}Key <code>{verdict.key_id}</code>
+            </>
+          ) : null}
+          {verdict.issued_at ? (
+            <>
+              {" · "}Issued <code>{verdict.issued_at}</code>
+            </>
+          ) : null}
+        </p>
+      </div>
+    );
+  }
   if (verdict.status === "tampered") {
     return (
       <div className="verify-result verify-result-tampered" role="alert">
         <p>
-          <strong>Tampered.</strong> This receipt does not match the memory stored
-          under this id — the content or the receipt has changed since it was
-          issued.
+          <strong>Tampered.</strong> This receipt does not check out — its
+          signature is invalid, or the stored content no longer matches its
+          own current receipt.
         </p>
         <ul>
           <CheckRow

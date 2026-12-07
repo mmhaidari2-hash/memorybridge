@@ -719,6 +719,26 @@ def verify_memory(
     )
 
 
+def _same_receipt(a: receipts.ReceiptData, b: receipts.ReceiptData) -> bool:
+    """True iff two receipts are field-for-field identical.
+
+    Used by public-verify to tell a superseded receipt (genuine, but
+    no longer the stored one — the memory was updated since) from
+    content tampering under the current receipt (the presented
+    receipt IS the stored one, yet the content no longer matches it).
+    ``issued_at`` compares via its canonical rendering so a parsed
+    payload timestamp and the stored datetime compare exactly.
+    """
+    return (
+        hmac.compare_digest(a.content_sha256, b.content_sha256)
+        and hmac.compare_digest(a.signature, b.signature)
+        and a.key_id == b.key_id
+        and a.algorithm == b.algorithm
+        and receipts.format_issued_at(a.issued_at)
+        == receipts.format_issued_at(b.issued_at)
+    )
+
+
 @router.post("/memory/public-verify", response_model=PublicVerifyResponse)
 def public_verify_memory(
     payload: PublicVerifyRequest,
@@ -732,8 +752,13 @@ def public_verify_memory(
     check or DB lookup. The caller supplies the receipt under test;
     the server verifies it against the CURRENT stored content of the
     record it names (the supplied fields play the role of the "stored"
-    receipt in ``receipts.verify_receipt``). Verdicts are data (200);
-    only config/rate-limit/decrypt failures use error statuses. The
+    receipt in ``receipts.verify_receipt``). Verdicts are data (200):
+    ``valid`` (genuine receipt, content unchanged), ``superseded``
+    (genuine receipt, but the memory was updated after it was issued —
+    it still proves the issuance-time content), ``tampered`` (the
+    receipt does not check out, or the stored content no longer
+    matches its own current receipt), ``no_receipt``, ``key_unknown``.
+    Only config/rate-limit/decrypt failures use error statuses. The
     response never returns memory content, tenant ids, or key
     material. Found-record verdicts are audited as
     ``memory.public_verify`` with actor_type "public"; an unknown
@@ -857,6 +882,15 @@ def public_verify_memory(
         status = "key_unknown"
     elif outcome.content_hash_match and outcome.signature_valid:
         status = "valid"
+    elif outcome.signature_valid and not outcome.content_hash_match:
+        # Genuine signature, content no longer matches. Two cases:
+        # the memory was legitimately updated after this receipt was
+        # issued (the presented receipt is an older, genuine one ->
+        # superseded), or the stored content was changed outside the
+        # API while this receipt is still the stored one (-> tampered).
+        # The stored receipt tells them apart.
+        stored = receipts.receipt_data_from_record(record)
+        status = "tampered" if _same_receipt(supplied, stored) else "superseded"
     else:
         status = "tampered"
     _audit_public(status, record.id, record.tenant_id)
