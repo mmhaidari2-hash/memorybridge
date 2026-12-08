@@ -45,7 +45,14 @@ security_logger = logging.getLogger("memorybridge.security")
 # the tenant (success-path) limiter. The failed-auth bucket (S3) still
 # applies on this route — a bad key here still counts toward it — and
 # authentication itself is unchanged (401 for a bad/missing key).
-_RATE_LIMIT_EXEMPT_PATHS = frozenset({"/v1/billing/status"})
+# PR-C adds the self-serve key kill switches for the same reason with
+# higher stakes: the tenant limiter is keyed by key hash, so an
+# attacker hammering a leaked key could otherwise fill its bucket and
+# 429 the owner's revoke/rotate for the rest of the window. Killing a
+# compromised key must never wait on a rate-limit window.
+_RATE_LIMIT_EXEMPT_PATHS = frozenset(
+    {"/v1/billing/status", "/v1/auth/keys/rotate", "/v1/auth/keys/revoke"}
+)
 
 
 def _tenant_rate_limit_exempt(request: Request) -> bool:

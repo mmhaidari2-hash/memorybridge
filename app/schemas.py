@@ -290,3 +290,96 @@ class BillingConfigResponse(BaseModel):
     stripe_enabled: bool
     public_plans: list[str]
     signup_enabled: bool
+
+
+# --- Self-serve key management + audit read (PR-C) --------------------------
+
+
+class SelfServeKeyRotateResponse(BaseModel):
+    """New key issued by POST /v1/auth/keys/rotate.
+
+    Mirrors the signup issuance shape: the plaintext ``api_key`` and
+    the fresh ``recovery_codes`` are returned ONCE, in this response
+    only — only hashes are stored.
+    """
+
+    tenant_id: str
+    key_id: str
+    api_key: str
+    key_prefix: str
+    recovery_codes: list[str]
+    message: str
+
+
+class SelfServeKeyRevokeResponse(BaseModel):
+    """Result of POST /v1/auth/keys/revoke.
+
+    ``recovery_request_id`` identifies the recovery request left open
+    for the revoked key: proving one of its recovery codes starts the
+    24-hour delay after which a replacement key can be issued.
+    """
+
+    key_id: str
+    status: str
+    recovery_request_id: Optional[str] = None
+    message: str
+
+
+class EmergencyRevokeRequest(BaseModel):
+    slug: str
+    key_id: str
+    recovery_code: str = Field(min_length=1, max_length=64)
+
+
+class EmergencyRevokeResponse(BaseModel):
+    """Result of POST /v1/key-recovery/emergency-revoke.
+
+    The key is already revoked when this returns; ``completes_at``
+    is when the replacement key becomes issuable via
+    POST /v1/key-recovery/{recovery_request_id}/complete.
+    """
+
+    revoked: bool
+    key_id: str
+    recovery_request_id: str
+    status: str
+    completes_at: Optional[str] = None
+    message: str
+
+
+class OwnerRecoveryStatusResponse(BaseModel):
+    """Owner view of a pending recovery (GET /v1/key-recovery/status).
+
+    ``completes_at`` is the end of the 24-hour delay; it is null
+    while the request still awaits a recovery code.
+    """
+
+    recovery_pending: bool
+    recovery_request_id: Optional[str] = None
+    status: Optional[str] = None
+    requested_at: Optional[str] = None
+    completes_at: Optional[str] = None
+
+
+class AuditEventResponse(BaseModel):
+    """One audit row as exposed by the audit-read endpoints.
+
+    ``AuditEvent`` has no free-text/metadata column, so there is no
+    blob that could carry secrets; ``request_id`` (a client-supplied
+    header value) is deliberately not exposed.
+    """
+
+    id: str
+    tenant_id: str
+    action: str
+    outcome: str
+    actor_type: str
+    actor_id: Optional[str] = None
+    resource_type: Optional[str] = None
+    resource_id: Optional[str] = None
+    created_at: str
+
+
+class AuditEventListResponse(BaseModel):
+    events: List[AuditEventResponse]
+    total_count: int
