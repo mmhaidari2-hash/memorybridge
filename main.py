@@ -19,7 +19,7 @@ from app.metrics import metrics
 from app.observability import RequestLoggingMiddleware
 from app.request_limits import RequestSizeLimitMiddleware
 from app.validation_errors import register_validation_error_handler
-from routers import admin, auth, billing, key_recovery, memory
+from routers import admin, audit, auth, billing, key_recovery, memory
 
 logger = logging.getLogger("memorybridge.boot")
 
@@ -117,6 +117,7 @@ app.add_middleware(
 app.add_middleware(ConcurrencyLimitMiddleware)
 
 app.include_router(auth.router, prefix="/v1")
+app.include_router(audit.router, prefix="/v1")
 app.include_router(memory.router, prefix="/v1")
 app.include_router(billing.router, prefix="/v1")
 app.include_router(key_recovery.router, prefix="/v1")

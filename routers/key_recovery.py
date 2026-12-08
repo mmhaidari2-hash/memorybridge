@@ -24,7 +24,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.audit import record_audit
-from app.auth_rate_limit import client_ip
+from app.auth_context import AuthContext
+from app.auth_rate_limit import auth_fail_limiter, client_ip
 from app.config import (
     CURRENT_API_KEY_HASH_VERSION,
     api_key_prefix,
@@ -49,6 +50,9 @@ from app.recovery_codes import (
     issue_recovery_codes,
 )
 from app.schemas import (
+    EmergencyRevokeRequest,
+    EmergencyRevokeResponse,
+    OwnerRecoveryStatusResponse,
     RecoveryCancelRequest,
     RecoveryCompleteResponse,
     RecoveryProveRequest,
@@ -57,6 +61,7 @@ from app.schemas import (
     RecoveryStartResponse,
     RecoveryStatusResponse,
 )
+from app.service_auth import verify_service_api_key
 
 router = APIRouter(tags=["Key Recovery"])
 
@@ -94,6 +99,21 @@ def _get_request_or_404(db: Session, request_id: str) -> KeyRecoveryRequest:
     if req is None:
         raise _NOT_FOUND
     return req
+
+
+def _open_request_for_key(
+    db: Session, api_key_id: str
+) -> Optional[KeyRecoveryRequest]:
+    """The key's non-terminal recovery request (newest), or None."""
+    return (
+        db.query(KeyRecoveryRequest)
+        .filter(
+            KeyRecoveryRequest.api_key_id == api_key_id,
+            KeyRecoveryRequest.status.in_(_NON_TERMINAL_STATUSES),
+        )
+        .order_by(KeyRecoveryRequest.requested_at.desc())
+        .first()
+    )
 
 
 def _tenant_slug(db: Session, tenant_id: str) -> str:
@@ -342,6 +362,165 @@ def prove_recovery_code(
             f"{_iso(req.available_at)}. Your old key still works until "
             "then. " + _CANCEL_COPY
         ),
+    )
+
+
+@router.post(
+    "/key-recovery/emergency-revoke",
+    response_model=EmergencyRevokeResponse,
+)
+def emergency_revoke(
+    payload: EmergencyRevokeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Revoke a leaked/lost key NOW by proving one recovery code.
+
+    No API key is needed — the key being revoked is the compromised
+    one. The code is verified with the same HMAC check, burn-on-use,
+    and 5-attempt/15-minute lock counting as the prove step (the
+    counting lives on the key's open recovery request, created here
+    if none is open). On success the code is burned, the key is
+    revoked immediately, and the request moves to ``pending_delay``:
+    the 24-hour delay still applies to ISSUING the replacement key
+    (complete the returned request after ``completes_at``), never to
+    revoking the compromised one. A request already in
+    ``pending_delay`` keeps its original ``completes_at``.
+
+    Unknown slug, unknown/mismatched key_id, inactive tenant/key,
+    and a wrong code all return the identical 404 — no oracle. The
+    only distinguishable failure is the lockout (429 with
+    ``locked_until``), exactly as in prove. Failed attempts also
+    feed the per-IP failed-auth bucket.
+    """
+    ip = client_ip(request)
+    auth_fail_limiter.check(ip)
+    rate_limiter.check(f"key-recovery-emergency-revoke:{ip}")
+
+    tenant = db.query(Tenant).filter(Tenant.slug == payload.slug).first()
+    key = None
+    if tenant is not None:
+        key = (
+            db.query(ServiceApiKey)
+            .filter(
+                ServiceApiKey.id == payload.key_id,
+                ServiceApiKey.tenant_id == tenant.id,
+            )
+            .first()
+        )
+    if tenant is None or key is None or key.status != "active" or tenant.status != "active":
+        auth_fail_limiter.record(ip)
+        raise _NOT_FOUND
+
+    now = utc_now()
+    req = _open_request_for_key(db, key.id)
+    if req is None:
+        req = KeyRecoveryRequest(
+            tenant_id=tenant.id,
+            api_key_id=key.id,
+            status="awaiting_code",
+            failed_attempts=0,
+        )
+        db.add(req)
+        db.flush()
+
+    if req.locked_until is not None and req.locked_until > now:
+        auth_fail_limiter.record(ip)
+        raise _locked_error(req)
+    if req.locked_until is not None and req.locked_until <= now:
+        # Expired lock: fresh attempts, as in prove.
+        req.failed_attempts = 0
+        req.locked_until = None
+
+    matched = _find_matching_code(db, key.id, payload.recovery_code)
+    if matched is None:
+        auth_fail_limiter.record(ip)
+        if req.status == "awaiting_code":
+            req.failed_attempts += 1
+        db.commit()
+        _audit(db, req, action="key_recovery.prove_failed", outcome="failure")
+        if (
+            req.status == "awaiting_code"
+            and req.failed_attempts >= MAX_FAILED_ATTEMPTS
+        ):
+            req.locked_until = now + timedelta(minutes=LOCK_MINUTES)
+            db.commit()
+            _audit(db, req, action="key_recovery.locked", outcome="failure")
+            raise _locked_error(req)
+        raise _NOT_FOUND
+
+    # Burn the code, revoke the key at once, and start (or keep) the
+    # 24-hour delay for the replacement key — one transaction.
+    matched.used_at = now
+    key.status = "revoked"
+    key.revoked_at = now
+    if req.status == "awaiting_code":
+        req.code_hash_used = matched.code_hash
+        req.status = "pending_delay"
+        req.available_at = now + RECOVERY_DELAY
+    db.commit()
+    db.refresh(req)
+
+    record_audit(
+        tenant_id=tenant.id,
+        actor_type="key_recovery",
+        actor_id=tenant.slug,
+        action="auth.key_emergency_revoked",
+        outcome="success",
+        resource_type="service_api_key",
+        resource_id=key.id,
+        request_id=request.headers.get("X-Request-ID"),
+    )
+    return EmergencyRevokeResponse(
+        revoked=True,
+        key_id=key.id,
+        recovery_request_id=req.id,
+        status=req.status,
+        completes_at=_iso(req.available_at),
+        message=(
+            "Your API key has been revoked immediately and no longer "
+            "works. Your replacement key will be ready at "
+            f"{_iso(req.available_at)}: call POST "
+            f"/v1/key-recovery/{req.id}/complete then to receive it."
+        ),
+    )
+
+
+@router.get(
+    "/key-recovery/status",
+    response_model=OwnerRecoveryStatusResponse,
+)
+def owner_recovery_status(
+    slug: str,
+    key_id: str,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(verify_service_api_key),
+):
+    """Owner view: is a recovery pending for MY key?
+
+    Authenticated with the still-working API key; ``slug`` and
+    ``key_id`` must match that key, so an owner can notice a
+    recovery they did not start (and cancel it via the cancel
+    endpoint with the returned request id). Any mismatch — wrong
+    slug, wrong key_id, another tenant's key, an env key — is the
+    same 404. There is no mail sender in this codebase, so this
+    pull-based check (plus the audit trail) is the notification;
+    push notification remains future work.
+
+    Defined before ``/key-recovery/{request_id}`` so the literal
+    ``status`` segment is not captured as a request id.
+    """
+    if auth.key_id is None or auth.key_id != key_id or auth.tenant_slug != slug:
+        raise _NOT_FOUND
+    req = _open_request_for_key(db, auth.key_id)
+    if req is None:
+        return OwnerRecoveryStatusResponse(recovery_pending=False)
+    return OwnerRecoveryStatusResponse(
+        recovery_pending=True,
+        recovery_request_id=req.id,
+        status=req.status,
+        requested_at=_iso(req.requested_at),
+        completes_at=_iso(req.available_at),
     )
 
 
