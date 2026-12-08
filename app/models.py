@@ -330,7 +330,14 @@ class StripeWebhookEvent(Base):
 
 
 class StripeWebhookInbox(Base):
-    """Durable webhook inbox — survive process restarts before background work runs."""
+    """Durable webhook inbox — survive process restarts before background work runs.
+
+    ``status`` moves pending -> processing -> processed | failed. The
+    recovery sweeper (app.stripe_billing.sweep_inbox_once) re-runs rows
+    stuck in pending/failed: ``attempts`` counts processing attempts,
+    ``last_error`` keeps the most recent failure, and ``updated_at``
+    stamps the last attempt so exponential backoff can be computed.
+    """
 
     __tablename__ = "stripe_webhook_inbox"
 
@@ -338,4 +345,7 @@ class StripeWebhookInbox(Base):
     event_type = Column(String(64), nullable=False, index=True)
     payload = Column(Text, nullable=False)
     status = Column(String(32), nullable=False, default="pending", index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    last_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=True)

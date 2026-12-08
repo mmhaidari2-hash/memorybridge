@@ -111,7 +111,11 @@ def test_checkout_completed_alone_does_not_activate_plan():
         sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
         plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
         assert plan.code == "free"
-        assert sub.stripe_subscription_id is None
+        # Hardening PR-A: the checkout links its Stripe ids immediately
+        # (so the double-charge guard engages), but grants no
+        # entitlement — plan stays free, watermark untouched.
+        assert sub.stripe_subscription_id == "sub_test_1"
+        assert sub.stripe_customer_id == "cus_test_1"
         assert sub.last_stripe_event_ts == 0
         assert (
             db.query(AuditEvent)
@@ -387,11 +391,13 @@ def test_webhook_persists_inbox_then_processes():
         assert inbox.status == "processed"
         assert inbox.event_type == "checkout.session.completed"
         # Checkout alone grants nothing: the plan stays free and the
-        # subscription row is untouched (no link, no watermark).
+        # watermark is untouched. Hardening PR-A: the Stripe ids ARE
+        # linked immediately so a second checkout cannot double-charge.
         sub = db.query(TenantSubscription).filter(TenantSubscription.tenant_id == tenant_id).one()
         plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
         assert plan.code == "free"
-        assert sub.stripe_subscription_id is None
+        assert sub.stripe_subscription_id == "sub_async"
+        assert sub.stripe_customer_id == "cus_async"
         assert sub.last_stripe_event_ts == 0
 
 

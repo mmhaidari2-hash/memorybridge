@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import stripe
 from fastapi import HTTPException, Request
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,7 +20,7 @@ from app.audit import record_audit
 from app.billing import ensure_plans, ensure_subscription, get_plan_by_code
 from app.config import get_settings
 from app.database import create_session
-from app.models import Plan, StripeWebhookEvent, StripeWebhookInbox, TenantSubscription, utc_now
+from app.models import Plan, StripeWebhookEvent, StripeWebhookInbox, Tenant, TenantSubscription, utc_now
 
 logger = logging.getLogger("memorybridge.stripe")
 
@@ -613,13 +615,87 @@ def _claim_event(db: Session, event_id: str, event_type: str) -> bool:
     return True
 
 
+def _stripe_id(value: Any) -> Optional[str]:
+    """Normalise a Stripe reference (id string or expanded object) to its id."""
+    if isinstance(value, str):
+        return value or None
+    if isinstance(value, dict):
+        found = value.get("id")
+        return found if isinstance(found, str) and found else None
+    found = getattr(value, "id", None)
+    return found if isinstance(found, str) and found else None
+
+
+def _link_checkout_stripe_ids(
+    db: Session,
+    *,
+    tenant_id: str,
+    stripe_customer_id: Optional[str],
+    stripe_subscription_id: Optional[str],
+    event_created: Optional[int] = None,
+) -> bool:
+    """Persist the checkout session's Stripe ids on the subscription row.
+
+    Only the two id columns are touched: plan, status, period and the
+    ``last_stripe_event_ts`` watermark stay exactly as they are, so a
+    checkout event still grants no entitlement and can never discard
+    the subscription event that reconciles it. Linking the ids
+    immediately is what makes the double-charge guard in
+    ``POST /v1/billing/checkout`` effective: that guard keys off
+    ``stripe_subscription_id`` (see ``modify_subscription_in_place``),
+    so without the link a second checkout call made before
+    ``customer.subscription.created`` arrived could create a second
+    subscription.
+
+    A stale checkout (``event_created`` at or before the watermark a
+    newer subscription event already set) must not clobber a different
+    subscription id that newer event reconciled.
+    """
+    tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+    if tenant is None:
+        logger.warning(
+            "stripe_checkout_unknown_tenant tenant_id=%s", tenant_id
+        )
+        return False
+    if not stripe_customer_id and not stripe_subscription_id:
+        return True
+    ensure_subscription(db, tenant_id, commit=False)
+    sub = _lock_subscription(db, tenant_id=tenant_id)
+    if sub is None:
+        return True
+    if stripe_customer_id:
+        sub.stripe_customer_id = stripe_customer_id
+    if stripe_subscription_id:
+        stale = (
+            event_created is not None
+            and int(event_created) <= int(sub.last_stripe_event_ts or 0)
+            and sub.stripe_subscription_id not in (None, stripe_subscription_id)
+        )
+        if stale:
+            logger.info(
+                "stripe_checkout_stale_subscription_link tenant_id=%s "
+                "stored=%s session=%s event_created=%s last_stripe_event_ts=%s",
+                tenant_id,
+                sub.stripe_subscription_id,
+                stripe_subscription_id,
+                event_created,
+                sub.last_stripe_event_ts,
+            )
+        else:
+            sub.stripe_subscription_id = stripe_subscription_id
+    sub.updated_at = utc_now()
+    db.add(sub)
+    db.flush()
+    return True
+
+
 def handle_checkout_session_completed(
     db: Session,
     session: Dict[str, Any],
     *,
     event_created: Optional[int] = None,
 ) -> None:
-    """Acknowledge a completed checkout without granting entitlement.
+    """Record a completed checkout and link its Stripe ids — no entitlement.
 
     A checkout only proves the customer finished the Stripe Checkout flow;
     it is not proof of a live subscription. The paid plan becomes active
@@ -627,12 +703,16 @@ def handle_checkout_session_completed(
     (``customer.subscription.created`` / ``updated`` with status ``active``,
     or ``invoice.payment_succeeded`` for the subscription).
 
-    This handler therefore only records an audit event. It deliberately
-    never touches ``TenantSubscription``: no plan change, no status change,
-    no ``stripe_subscription_id``/``stripe_customer_id`` link, and no
-    ``last_stripe_event_ts`` watermark — a checkout event must not be able
-    to discard the subscription event that follows it, which usually
-    carries an earlier ``created`` timestamp.
+    This handler therefore never changes the plan, the subscription
+    status, the billing period, or the ``last_stripe_event_ts``
+    watermark — a checkout event must not be able to discard the
+    subscription event that follows it, which usually carries an
+    earlier ``created`` timestamp. It does persist
+    ``stripe_customer_id`` / ``stripe_subscription_id`` from the
+    session immediately (see ``_link_checkout_stripe_ids``) so the
+    checkout endpoint's double-charge guard engages from this moment;
+    the later subscription event reconciles plan/status through
+    ``apply_subscription_snapshot`` as before.
     """
     metadata = session.get("metadata") or {}
     tenant_id = metadata.get("tenant_id") or session.get("client_reference_id")
@@ -640,6 +720,17 @@ def handle_checkout_session_completed(
         logger.info(
             "stripe_checkout_ignored_no_tenant session_id=%s", session.get("id")
         )
+        return
+    tenant_known = _link_checkout_stripe_ids(
+        db,
+        tenant_id=tenant_id,
+        stripe_customer_id=_stripe_id(session.get("customer")),
+        stripe_subscription_id=_stripe_id(session.get("subscription")),
+        event_created=event_created,
+    )
+    if not tenant_known:
+        # No tenant row to audit against (audit_events.tenant_id is an
+        # FK); the warning in _link_checkout_stripe_ids is the trail.
         return
     record_audit(
         db,
@@ -785,6 +876,212 @@ def handle_invoice_payment_failed(
         )
 
 
+# Subscription status used to suspend access after a full refund or a
+# chargeback dispute. ``past_due`` is the existing "payment problem"
+# state: ``enforce_and_meter`` rejects every metered operation with
+# 402 subscription_inactive for any status outside {active, trialing},
+# so paid features stop immediately, while the tenant's stored data is
+# untouched and a later successful payment snapshot
+# (invoice.payment_succeeded / subscription.updated active) restores
+# access with the plan linkage intact. ``canceled`` + plan downgrade
+# (the subscription.deleted semantics) was rejected here: a dispute
+# can be won and a refund does not by itself cancel the Stripe
+# subscription, so destroying the plan link would be unrecoverable
+# without manual admin work.
+SUSPENDED_SUBSCRIPTION_STATUS = "past_due"
+
+
+def _resolve_charge_customer_id(obj: Dict[str, Any]) -> Optional[str]:
+    """Best-effort Stripe customer id for a charge or dispute object.
+
+    Charges carry ``customer`` directly. Disputes carry only a
+    ``charge`` reference (an id, or an expanded charge object), so an
+    unexpanded dispute needs one ``Charge.retrieve`` round-trip. Any
+    failure resolves to None — the caller treats that as an audited
+    no-op, never a 500.
+    """
+    customer_id = _stripe_id(obj.get("customer"))
+    if customer_id:
+        return customer_id
+    charge = obj.get("charge")
+    if isinstance(charge, dict):
+        return _stripe_id(charge.get("customer"))
+    charge_id = _stripe_id(charge)
+    if not charge_id:
+        return None
+    if not get_settings().stripe_secret_key:
+        return None
+    try:
+        _configure()
+        retrieved = stripe.Charge.retrieve(charge_id)
+    except Exception:
+        logger.warning(
+            "stripe_dispute_charge_lookup_failed charge_id=%s", charge_id
+        )
+        return None
+    if hasattr(retrieved, "to_dict"):
+        retrieved = retrieved.to_dict()
+    if isinstance(retrieved, dict):
+        return _stripe_id(retrieved.get("customer"))
+    return _stripe_id(getattr(retrieved, "customer", None))
+
+
+def _suspend_subscription_for_charge_event(
+    db: Session,
+    obj: Dict[str, Any],
+    *,
+    event_created: Optional[int],
+    action: str,
+    resource_type: str,
+) -> None:
+    """Suspend paid access for the tenant behind a charge/dispute event.
+
+    Resolution order: ``metadata.tenant_id`` on the object, then the
+    Stripe customer id (``TenantSubscription.stripe_customer_id``).
+    An unresolvable event is a logged no-op — webhook processing must
+    never 500 on a charge for a customer this deployment does not
+    know (an audit row cannot be written either: audit_events.
+    tenant_id is an FK to tenants, so the structured warning log is
+    the audit trail for unknown customers).
+    """
+    metadata = obj.get("metadata") or {}
+    tenant_id = metadata.get("tenant_id") if isinstance(metadata, dict) else None
+    if tenant_id and db.query(Tenant).filter(Tenant.id == tenant_id).first() is None:
+        # A metadata tenant this deployment does not know must not reach
+        # apply_subscription_snapshot (its ensure_subscription would
+        # violate the tenants FK on Postgres); fall back to the
+        # customer-id resolution instead.
+        logger.warning(
+            "stripe_charge_event_unknown_tenant action=%s tenant_id=%s",
+            action,
+            tenant_id,
+        )
+        tenant_id = None
+    customer_id = _resolve_charge_customer_id(obj)
+    applied = apply_subscription_snapshot(
+        db,
+        tenant_id=tenant_id,
+        stripe_customer_id=customer_id,
+        stripe_subscription_id=None,
+        plan_code=None,
+        status=SUSPENDED_SUBSCRIPTION_STATUS,
+        event_created=event_created,
+    )
+    if applied is None:
+        logger.warning(
+            "stripe_charge_event_unresolved action=%s object_id=%s "
+            "tenant_id=%s customer_id=%s",
+            action,
+            obj.get("id"),
+            tenant_id,
+            customer_id,
+        )
+        return
+    record_audit(
+        db,
+        tenant_id=applied.tenant_id,
+        actor_type="stripe",
+        actor_id=obj.get("id"),
+        action=action,
+        outcome="success",
+        resource_type=resource_type,
+        resource_id=obj.get("id"),
+    )
+
+
+def _is_full_refund(charge: Dict[str, Any]) -> bool:
+    """True unless the payload proves the refund is only partial.
+
+    Stripe sets ``refunded`` only when the charge is fully refunded
+    and reports ``amount_refunded`` cumulatively. Missing amount
+    fields fail closed (treated as a full refund): money went back,
+    so paid access stops until a newer payment snapshot restores it.
+    """
+    if charge.get("refunded") is True:
+        return True
+    amount = charge.get("amount")
+    refunded = charge.get("amount_refunded")
+    if isinstance(amount, int) and isinstance(refunded, int):
+        return refunded >= amount
+    return True
+
+
+def handle_charge_refunded(
+    db: Session,
+    charge: Dict[str, Any],
+    *,
+    event_created: Optional[int] = None,
+) -> None:
+    """A full refund suspends paid access; a partial refund only audits.
+
+    ``charge.refunded`` fires for partial refunds too (e.g. a goodwill
+    adjustment), and suspending a paying tenant over a partial refund
+    would be wrong — so suspension requires a full refund (see
+    ``_is_full_refund``). Either way the event is recorded.
+    """
+    if not _is_full_refund(charge):
+        metadata = charge.get("metadata") or {}
+        tenant_id = metadata.get("tenant_id") if isinstance(metadata, dict) else None
+        customer_id = _resolve_charge_customer_id(charge)
+        sub = _lock_subscription(
+            db, tenant_id=tenant_id, stripe_customer_id=customer_id
+        )
+        if sub is None:
+            logger.warning(
+                "stripe_charge_partially_refunded_unresolved charge_id=%s "
+                "tenant_id=%s customer_id=%s",
+                charge.get("id"),
+                tenant_id,
+                customer_id,
+            )
+            return
+        logger.info(
+            "stripe_charge_partially_refunded tenant_id=%s charge_id=%s",
+            sub.tenant_id,
+            charge.get("id"),
+        )
+        record_audit(
+            db,
+            tenant_id=sub.tenant_id,
+            actor_type="stripe",
+            actor_id=charge.get("id"),
+            action="billing.charge_partially_refunded",
+            outcome="success",
+            resource_type="charge",
+            resource_id=charge.get("id"),
+        )
+        return
+    _suspend_subscription_for_charge_event(
+        db,
+        charge,
+        event_created=event_created,
+        action="billing.charge_refunded",
+        resource_type="charge",
+    )
+
+
+def handle_charge_dispute_created(
+    db: Session,
+    dispute: Dict[str, Any],
+    *,
+    event_created: Optional[int] = None,
+) -> None:
+    """A chargeback dispute suspends paid access immediately.
+
+    The disputed funds are clawed back by the card network as soon as
+    the dispute opens, so access stops now; if the dispute is later
+    won, Stripe's subsequent subscription/invoice events restore the
+    snapshot through the normal handlers.
+    """
+    _suspend_subscription_for_charge_event(
+        db,
+        dispute,
+        event_created=event_created,
+        action="billing.charge_dispute_created",
+        resource_type="dispute",
+    )
+
+
 def process_stripe_event(event: Dict[str, Any]) -> Dict[str, Any]:
     """Apply a verified Stripe event idempotently in an independent DB session.
 
@@ -832,6 +1129,7 @@ def persist_webhook_inbox(db: Session, event: Any) -> tuple[str, bool]:
     if existing:
         return event_id, False
 
+    now = utc_now()
     try:
         with db.begin_nested():
             db.add(
@@ -840,7 +1138,9 @@ def persist_webhook_inbox(db: Session, event: Any) -> tuple[str, bool]:
                     event_type=event_type,
                     payload=json.dumps(payload),
                     status="pending",
-                    created_at=utc_now(),
+                    attempts=0,
+                    created_at=now,
+                    updated_at=now,
                 )
             )
             db.flush()
@@ -849,14 +1149,101 @@ def persist_webhook_inbox(db: Session, event: Any) -> tuple[str, bool]:
     return event_id, True
 
 
+# --- Durable inbox recovery sweeper ---------------------------------------
+#
+# The webhook route persists every verified event to stripe_webhook_inbox
+# and schedules process_inbox_event as a BackgroundTask. That covers the
+# happy path, but a process restart between the durable commit and the
+# background task (or a transient handler failure) used to strand the
+# row in pending/failed forever — the subscription upgrade silently
+# never happened. The sweeper below is the recovery loop: it re-runs
+# stuck rows through the exact same process_inbox_event path, with
+# bounded attempts and exponential backoff. Reprocessing is safe:
+# _claim_event deduplicates by Stripe event id inside
+# _process_stripe_event, so an event whose effects already committed
+# is a no-op on replay.
+
+INBOX_MAX_ATTEMPTS = 10
+# A pending row younger than this is assumed to still have its
+# BackgroundTask in flight; the sweeper only adopts it after the grace.
+INBOX_PENDING_MIN_AGE_SECONDS = 10
+# A row stuck in "processing" longer than this belongs to a worker
+# that died mid-attempt and is adopted again.
+INBOX_PROCESSING_STALE_SECONDS = 120
+INBOX_SWEEP_INTERVAL_SECONDS = 5.0
+INBOX_SWEEP_BATCH_LIMIT = 50
+_INBOX_BACKOFF_BASE_SECONDS = 5
+_INBOX_BACKOFF_MAX_SECONDS = 300
+
+
+def _inbox_backoff_seconds(attempts: int) -> int:
+    """Delay before the next retry after ``attempts`` failed attempts.
+
+    10s, 20s, 40s, 80s, 160s, then capped at 300s — fast enough that a
+    transient outage heals within minutes, slow enough that a poison
+    event cannot hot-loop the database.
+    """
+    if attempts <= 0:
+        return 0
+    return min(
+        _INBOX_BACKOFF_MAX_SECONDS,
+        _INBOX_BACKOFF_BASE_SECONDS * (2**attempts),
+    )
+
+
+def _claim_inbox_row(db: Session, event_id: str) -> bool:
+    """Atomically claim one inbox row for a processing attempt.
+
+    A single conditional UPDATE flips the row to ``processing`` and
+    increments ``attempts`` only while it is still claimable
+    (pending/failed, or processing-but-stale, with attempts left).
+    The UPDATE is atomic on both backends — Postgres row-locks the
+    row, SQLite serializes writers — so two workers racing the same
+    row produce exactly one winner (rowcount 1); the loser sees the
+    row already in ``processing`` and gets rowcount 0. This replaces
+    SELECT ... FOR UPDATE SKIP LOCKED, which SQLite cannot express,
+    with equivalent first-claim-wins semantics.
+    """
+    now = utc_now()
+    stale_before = now - timedelta(seconds=INBOX_PROCESSING_STALE_SECONDS)
+    result = db.execute(
+        update(StripeWebhookInbox)
+        .where(
+            StripeWebhookInbox.id == event_id,
+            StripeWebhookInbox.attempts < INBOX_MAX_ATTEMPTS,
+        )
+        .where(
+            (StripeWebhookInbox.status.in_(("pending", "failed")))
+            | (
+                (StripeWebhookInbox.status == "processing")
+                & (StripeWebhookInbox.updated_at.isnot(None))
+                & (StripeWebhookInbox.updated_at <= stale_before)
+            )
+        )
+        .values(
+            status="processing",
+            attempts=StripeWebhookInbox.attempts + 1,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    return result.rowcount == 1
+
+
 def process_inbox_event(event_id: str) -> Dict[str, Any]:
-    """Background worker: load durable inbox row, process, mark processed/failed."""
+    """Background worker: claim the durable inbox row, process, record outcome.
+
+    Every call that wins the claim counts as one attempt. Success
+    marks the row ``processed`` (and clears ``last_error``); failure
+    marks it ``failed`` with the error recorded, leaving it for the
+    sweeper to retry until ``INBOX_MAX_ATTEMPTS`` is reached. A row
+    that is already processed is an idempotent no-op.
+    """
     db = create_session()
     try:
         inbox = (
             db.query(StripeWebhookInbox)
             .filter(StripeWebhookInbox.id == event_id)
-            .with_for_update()
             .first()
         )
         if inbox is None:
@@ -866,26 +1253,187 @@ def process_inbox_event(event_id: str) -> Dict[str, Any]:
             logger.info("stripe_inbox_already_processed event_id=%s", event_id)
             return {"received": True, "duplicate": True, "status": "processed"}
 
+        if not _claim_inbox_row(db, event_id):
+            # Lost the claim race, the row is freshly processing in
+            # another worker, or its attempts are exhausted.
+            current = (
+                db.query(StripeWebhookInbox)
+                .filter(StripeWebhookInbox.id == event_id)
+                .first()
+            )
+            if current is not None and current.status == "processed":
+                return {"received": True, "duplicate": True, "status": "processed"}
+            logger.info(
+                "stripe_inbox_not_claimed event_id=%s status=%s attempts=%s",
+                event_id,
+                current.status if current else None,
+                current.attempts if current else None,
+            )
+            return {
+                "received": False,
+                "status": current.status if current else "missing",
+                "event_id": event_id,
+            }
+
+        claimed = (
+            db.query(StripeWebhookInbox)
+            .filter(StripeWebhookInbox.id == event_id)
+            .one()
+        )
+        payload = claimed.payload
         try:
-            event = json.loads(inbox.payload)
+            event = json.loads(payload)
             result = _process_stripe_event(db, event)
-            # Re-load after inner commit so status update is durable.
-            inbox = db.query(StripeWebhookInbox).filter(StripeWebhookInbox.id == event_id).one()
-            inbox.status = "processed"
-            db.add(inbox)
+            # _process_stripe_event committed the claim + effects; the
+            # inbox status update is a separate durable write. A crash
+            # between the two leaves the row in "processing", the
+            # sweeper adopts it after the stale window, and the replay
+            # is deduplicated by _claim_event.
+            db.execute(
+                update(StripeWebhookInbox)
+                .where(StripeWebhookInbox.id == event_id)
+                .values(status="processed", last_error=None, updated_at=utc_now())
+            )
             db.commit()
             return result
-        except Exception:
+        except Exception as exc:
             db.rollback()
             logger.exception("stripe_inbox_processing_failed event_id=%s", event_id)
-            failed = db.query(StripeWebhookInbox).filter(StripeWebhookInbox.id == event_id).first()
-            if failed is not None:
-                failed.status = "failed"
-                db.add(failed)
-                db.commit()
+            db.execute(
+                update(StripeWebhookInbox)
+                .where(StripeWebhookInbox.id == event_id)
+                .values(
+                    status="failed",
+                    last_error=f"{type(exc).__name__}: {exc}"[:2000],
+                    updated_at=utc_now(),
+                )
+            )
+            db.commit()
             return {"received": False, "status": "failed", "event_id": event_id}
     finally:
         db.close()
+
+
+def _inbox_row_due(row: StripeWebhookInbox, now: datetime) -> bool:
+    """True when a stuck inbox row is eligible for a sweeper retry now."""
+    if row.attempts >= INBOX_MAX_ATTEMPTS:
+        return False
+    last_touched = row.updated_at or row.created_at
+    if row.status == "pending":
+        return row.created_at <= now - timedelta(
+            seconds=INBOX_PENDING_MIN_AGE_SECONDS
+        )
+    if row.status == "failed":
+        return last_touched + timedelta(
+            seconds=_inbox_backoff_seconds(row.attempts)
+        ) <= now
+    if row.status == "processing":
+        return last_touched <= now - timedelta(
+            seconds=INBOX_PROCESSING_STALE_SECONDS
+        )
+    return False
+
+
+def sweep_inbox_once(db: Optional[Session] = None) -> int:
+    """Run one recovery sweep over stuck inbox rows.
+
+    Scans for pending rows older than ``INBOX_PENDING_MIN_AGE_SECONDS``,
+    failed rows whose exponential backoff has elapsed (attempts <
+    ``INBOX_MAX_ATTEMPTS``), and stale processing rows, then re-runs
+    each through ``process_inbox_event`` (which claims atomically, so
+    concurrent sweepers/workers cannot double-process). Returns the
+    number of rows this sweep recovered (marked ``processed``).
+    Exposed for tests and for the background loop below.
+    """
+    own_session = db is None
+    if own_session:
+        db = create_session()
+    try:
+        now = utc_now()
+        candidates = (
+            db.query(StripeWebhookInbox)
+            .filter(
+                StripeWebhookInbox.status.in_(("pending", "failed", "processing")),
+                StripeWebhookInbox.attempts < INBOX_MAX_ATTEMPTS,
+            )
+            .order_by(StripeWebhookInbox.created_at.asc())
+            .limit(INBOX_SWEEP_BATCH_LIMIT * 4)
+            .all()
+        )
+        due_ids = [row.id for row in candidates if _inbox_row_due(row, now)]
+    finally:
+        if own_session:
+            db.close()
+
+    recovered = 0
+    for event_id in due_ids[:INBOX_SWEEP_BATCH_LIMIT]:
+        # process_inbox_event reports received=True only when the row
+        # ends processed (freshly applied or already-processed replay).
+        if process_inbox_event(event_id).get("received"):
+            recovered += 1
+    if due_ids:
+        logger.info(
+            "stripe_inbox_sweep due=%s recovered=%s",
+            min(len(due_ids), INBOX_SWEEP_BATCH_LIMIT),
+            recovered,
+        )
+    return recovered
+
+
+_sweeper_lock = threading.Lock()
+_sweeper_thread: Optional[threading.Thread] = None
+_sweeper_stop: Optional[threading.Event] = None
+
+
+def _inbox_sweeper_loop(stop: threading.Event) -> None:
+    """Sweep on an interval until stopped (audit-writer thread pattern)."""
+    while not stop.wait(INBOX_SWEEP_INTERVAL_SECONDS):
+        try:
+            sweep_inbox_once()
+        except Exception:
+            logger.exception("stripe_inbox_sweep_failed")
+
+
+def start_inbox_sweeper() -> None:
+    """Start the background recovery sweeper (idempotent)."""
+    global _sweeper_thread, _sweeper_stop
+    with _sweeper_lock:
+        if _sweeper_thread is not None and _sweeper_thread.is_alive():
+            return
+        stop = threading.Event()
+        thread = threading.Thread(
+            target=_inbox_sweeper_loop,
+            args=(stop,),
+            name="webhook-inbox-sweeper",
+            daemon=True,
+        )
+        thread.start()
+        _sweeper_thread = thread
+        _sweeper_stop = stop
+        logger.info("stripe_inbox_sweeper_started")
+
+
+def stop_inbox_sweeper(timeout: float = 10.0) -> None:
+    """Stop the sweeper and join it within ``timeout`` seconds.
+
+    Safe to call when the sweeper never started. A sweep already in
+    flight finishes its current row first (the join waits for it);
+    rows it claimed but did not finish stay in ``processing`` and are
+    adopted by the next process's sweeper after the stale window.
+    """
+    global _sweeper_thread, _sweeper_stop
+    with _sweeper_lock:
+        thread = _sweeper_thread
+        stop = _sweeper_stop
+        _sweeper_thread = None
+        _sweeper_stop = None
+    if thread is None or stop is None:
+        return
+    stop.set()
+    thread.join(timeout=timeout)
+    logger.info(
+        "stripe_inbox_sweeper_stopped joined=%s", not thread.is_alive()
+    )
 
 
 def _event_get(event: Any, key: str, default: Any = None) -> Any:
@@ -931,6 +1479,10 @@ def _process_stripe_event(db: Session, event: Any) -> Dict[str, Any]:
         handle_invoice_payment_succeeded(db, payload, event_created=event_created)
     elif event_type == "invoice.payment_failed":
         handle_invoice_payment_failed(db, payload, event_created=event_created)
+    elif event_type == "charge.refunded":
+        handle_charge_refunded(db, payload, event_created=event_created)
+    elif event_type == "charge.dispute.created":
+        handle_charge_dispute_created(db, payload, event_created=event_created)
     else:
         logger.info("stripe_webhook_ignored type=%s event_id=%s", event_type, event_id)
 
