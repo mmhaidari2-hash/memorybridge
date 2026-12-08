@@ -559,43 +559,54 @@ def _alembic_config(sqlalchemy_url):
     return cfg
 
 
-def test_migration_sqlite_round_trip(monkeypatch, tmp_path, api_client):
-    """Scratch SQLite: upgrade to 0012 applies it, downgrade -1 drops
-    the columns, upgrade to 0012 re-applies them.
+def _head_revision() -> str:
+    """The migration chain's current head, read from the chain itself.
 
-    Hardening PR-A note: 0012 is no longer head (0013_webhook_inbox_retry
-    is), so the round-trip targets the 0012 revision explicitly — the
-    same columns are asserted at each step as before.
+    No pinned revision (same pattern as test_pg_smoke): pinning the
+    head re-breaks this file on every migration that lands above
+    0012, while the receipt-column assertions below are what this
+    test actually owns.
     """
+    from alembic.script import ScriptDirectory
+
+    cfg = Config(str(REPO_ROOT / "alembic.ini"))
+    return ScriptDirectory.from_config(cfg).get_current_head()
+
+
+def test_migration_sqlite_round_trip(monkeypatch, tmp_path, api_client):
+    """Scratch SQLite: upgrade head applies 0012, downgrading past
+    0012 drops the columns, upgrade head re-applies them."""
     db_path = tmp_path / "scratch-migration.db"
     url = f"sqlite:///{db_path}"
     monkeypatch.setenv("DATABASE_URL", url)
     clear_settings_cache()
     cfg = _alembic_config(url)
 
-    command.upgrade(cfg, "0012_provable_memory_receipts")
+    command.upgrade(cfg, "head")
     sqlite_engine = create_engine(url)
     with sqlite_engine.connect() as conn:
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0012_provable_memory_receipts"
+    assert version == _head_revision()
     _assert_receipt_columns(
         {c["name"]: c for c in inspect(sqlite_engine).get_columns("memory_records")}
     )
 
-    command.downgrade(cfg, "-1")
+    # Downgrade to just below 0012 (later migrations sit above it, so
+    # "-1" would no longer reach the receipt columns).
+    command.downgrade(cfg, "0011_key_recovery")
     remaining = {
         c["name"] for c in inspect(sqlite_engine).get_columns("memory_records")
     }
     assert not (set(RECEIPT_COLUMNS) & remaining)
 
-    command.upgrade(cfg, "0012_provable_memory_receipts")
+    command.upgrade(cfg, "head")
     with sqlite_engine.connect() as conn:
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0012_provable_memory_receipts"
+    assert version == _head_revision()
     _assert_receipt_columns(
         {c["name"]: c for c in inspect(sqlite_engine).get_columns("memory_records")}
     )
@@ -606,15 +617,14 @@ def test_migration_sqlite_round_trip(monkeypatch, tmp_path, api_client):
 )
 def test_migration_postgres_columns_at_head(api_client):
     """PG mode: conftest built this DB via `alembic upgrade head`, so
-    the version row must be at head (0013 since hardening PR-A; the
-    0012 receipt columns ride along) and the five columns must exist
-    with the exact names/nullability of §3.2."""
+    the version row must be at the chain head and the five columns
+    must exist with the exact names/nullability of §3.2."""
     pg_engine = create_engine(PG_URL)
     with pg_engine.connect() as conn:
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0013_webhook_inbox_retry"
+    assert version == _head_revision()
     _assert_receipt_columns(
         {c["name"]: c for c in inspect(pg_engine).get_columns("memory_records")}
     )

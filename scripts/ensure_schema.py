@@ -209,6 +209,28 @@ def _repair_table_columns(conn) -> None:
                 "tenant_subscriptions",
                 "last_stripe_event_ts INTEGER NOT NULL DEFAULT 0",
             )
+        if "memories_count" not in cols:
+            _add_col(
+                conn,
+                "tenant_subscriptions",
+                "memories_count INTEGER NOT NULL DEFAULT 0",
+            )
+            # Backfill immediately (migration 0014's definition): the
+            # DEFAULT 0 alone would leave a live database that already
+            # holds memories with counter=0 — an under-count that
+            # silently bypasses the memory quota until the next
+            # `alembic upgrade head`. When memory_records does not
+            # exist yet there is nothing to count (create_all below
+            # builds it empty), so 0 is already truthful.
+            if "memory_records" in tables:
+                conn.execute(
+                    text(
+                        "UPDATE tenant_subscriptions SET memories_count = "
+                        "(SELECT COUNT(*) FROM memory_records "
+                        "WHERE memory_records.tenant_id = "
+                        "tenant_subscriptions.tenant_id)"
+                    )
+                )
 
     if "service_api_keys" in tables:
         cols = _cols(insp, "service_api_keys")
@@ -218,26 +240,6 @@ def _repair_table_columns(conn) -> None:
                 conn,
                 "service_api_keys",
                 "key_hash_version INTEGER NOT NULL DEFAULT 1",
-            )
-
-    if "stripe_webhook_inbox" in tables:
-        cols = _cols(insp, "stripe_webhook_inbox")
-        if "attempts" not in cols:
-            # Retry bookkeeping for the recovery sweeper (migration 0013).
-            _add_col(
-                conn,
-                "stripe_webhook_inbox",
-                "attempts INTEGER NOT NULL DEFAULT 0",
-            )
-        if "last_error" not in cols:
-            _add_col(conn, "stripe_webhook_inbox", "last_error TEXT NULL")
-        if "updated_at" not in cols:
-            _add_col(conn, "stripe_webhook_inbox", "updated_at TIMESTAMP NULL")
-            conn.execute(
-                text(
-                    "UPDATE stripe_webhook_inbox SET updated_at = created_at "
-                    "WHERE updated_at IS NULL"
-                )
             )
 
 

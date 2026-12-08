@@ -220,6 +220,11 @@ class TenantSubscription(Base):
     current_period_end = Column(DateTime, nullable=True)
     # Monotonic Stripe event.created watermark — drops out-of-order / stale webhooks.
     last_stripe_event_ts = Column(Integer, nullable=False, default=0)
+    # O(1) stored-memory counter (migration 0014): maintained
+    # transactionally by the store/delete paths so quota checks never
+    # COUNT(*) memory_records. Invariant: equals the tenant's
+    # memory_records row count (deletes are hard deletes).
+    memories_count = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -330,14 +335,7 @@ class StripeWebhookEvent(Base):
 
 
 class StripeWebhookInbox(Base):
-    """Durable webhook inbox — survive process restarts before background work runs.
-
-    ``status`` moves pending -> processing -> processed | failed. The
-    recovery sweeper (app.stripe_billing.sweep_inbox_once) re-runs rows
-    stuck in pending/failed: ``attempts`` counts processing attempts,
-    ``last_error`` keeps the most recent failure, and ``updated_at``
-    stamps the last attempt so exponential backoff can be computed.
-    """
+    """Durable webhook inbox — survive process restarts before background work runs."""
 
     __tablename__ = "stripe_webhook_inbox"
 
@@ -345,7 +343,4 @@ class StripeWebhookInbox(Base):
     event_type = Column(String(64), nullable=False, index=True)
     payload = Column(Text, nullable=False)
     status = Column(String(32), nullable=False, default="pending", index=True)
-    attempts = Column(Integer, nullable=False, default=0)
-    last_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
-    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=True)
