@@ -19,7 +19,7 @@
 import { readFileSync } from "node:fs";
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
 import App from "./App";
@@ -39,6 +39,18 @@ vi.mock("./HeroScene", () => ({
 
 function goTo(path: string): void {
   window.history.pushState(null, "", path);
+}
+
+const fetchMock = globalThis.fetch as unknown as Mock;
+
+/* The setup.ts default: every fetch answers "not ok". Tests below
+   install their own implementation and restore this one afterwards
+   (clearAllMocks clears call history, not implementations). */
+function restoreDefaultFetch(): void {
+  fetchMock.mockImplementation(
+    async () =>
+      ({ ok: false, status: 404, json: async () => null }) as unknown as Response,
+  );
 }
 
 function scrollIntoViewMock(): Mock {
@@ -297,5 +309,249 @@ describe("TS Quickstart recall step", () => {
     await waitFor(() => expect(codeBodyText()).toContain("# 3. Recall it"));
     expect(codeBodyText()).toContain("/v1/memory/recall");
     expect(codeBodyText()).toContain("sess_…");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* PR-G — pricing copy follows the live billing config                */
+/*   The plan cards and the comparison table said "(coming soon)" /   */
+/*   "Soon" unconditionally while the headline already switched on    */
+/*   stripe_enabled. With checkout live they must say so; without      */
+/*   Stripe keys the honest "coming soon" wording stays. Prices are   */
+/*   owner-fixed ($0/$49/$199) and must not move.                     */
+/* ------------------------------------------------------------------ */
+describe("pricing copy follows stripe_enabled (PR-G)", () => {
+  afterEach(() => {
+    restoreDefaultFetch();
+  });
+
+  function mockBillingConfig(stripeEnabled: boolean): void {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes("/v1/billing/config")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ stripe_enabled: stripeEnabled }),
+        } as unknown as Response;
+      }
+      return { ok: false, status: 404, json: async () => null } as unknown as Response;
+    });
+  }
+
+  it("stripe_enabled=false keeps the honest 'coming soon' wording on cards and table", async () => {
+    mockBillingConfig(false);
+    render(<App />);
+    const plans = screen.getByRole("listbox", { name: "Pricing plans" });
+    expect(within(plans).getAllByText("Card checkout via Stripe (coming soon)")).toHaveLength(2);
+    expect(within(plans).getByText(/\$0/)).toBeInTheDocument();
+    expect(within(plans).getByText(/\$49/)).toBeInTheDocument();
+    expect(within(plans).getByText(/\$199/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare all features" }));
+    const dialog = screen.getByRole("dialog", { name: "Compare all features" });
+    expect(within(dialog).getByText("Card checkout via Stripe (coming soon)")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Soon")).toHaveLength(2);
+  });
+
+  it("stripe_enabled=true renders no 'coming soon'/'Soon' anywhere in pricing", async () => {
+    mockBillingConfig(true);
+    const { container } = render(<App />);
+    await waitFor(() =>
+      expect(
+        screen.getByText("Card checkout is live. Create a tenant and pay with Stripe."),
+      ).toBeInTheDocument(),
+    );
+    const plans = screen.getByRole("listbox", { name: "Pricing plans" });
+    expect(within(plans).getAllByText("Card checkout via Stripe")).toHaveLength(2);
+    expect(within(plans).getByText(/\$49/)).toBeInTheDocument();
+    expect(within(plans).getByText(/\$199/)).toBeInTheDocument();
+    expect(container.textContent ?? "").not.toMatch(/coming soon/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare all features" }));
+    const dialog = screen.getByRole("dialog", { name: "Compare all features" });
+    expect(within(dialog).getByText("Card checkout via Stripe")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Included")).toHaveLength(2);
+    expect(within(dialog).queryByText("Soon")).not.toBeInTheDocument();
+    expect(dialog.textContent ?? "").not.toMatch(/coming soon/i);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* PR-G — signup survives a non-JSON response                         */
+/*   response.json() on a proxy 502 HTML body threw "Unexpected       */
+/*   token '<'" into the form. The body is now read as text and       */
+/*   parsed defensively; JSON error details keep working.             */
+/* ------------------------------------------------------------------ */
+describe("signup submit — non-JSON guard (PR-G)", () => {
+  afterEach(() => {
+    restoreDefaultFetch();
+  });
+
+  function mockSignupResponse(response: Partial<Response>): void {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes("/v1/billing/signup")) {
+        return response as Response;
+      }
+      return { ok: false, status: 404, json: async () => null } as unknown as Response;
+    });
+  }
+
+  function openSignupAndFill(): void {
+    render(<App />);
+    fireEvent.click(screen.getAllByRole("button", { name: "Sign up free" })[0]);
+    const dialog = screen.getByRole("dialog", { name: "Create your MemoryBridge tenant" });
+    fireEvent.change(within(dialog).getByLabelText(/Company name/), {
+      target: { value: "Acme" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/Work email/), {
+      target: { value: "ops@acme.example" },
+    });
+  }
+
+  it("a non-JSON 502 shows a readable error naming the status, never 'Unexpected token'", async () => {
+    mockSignupResponse({
+      ok: false,
+      status: 502,
+      text: async () => "<html><head><title>502 Bad Gateway</title></head></html>",
+      json: async () => {
+        throw new SyntaxError("Unexpected token '<', \"<html>...\" is not valid JSON");
+      },
+    } as unknown as Response);
+    openSignupAndFill();
+    fireEvent.click(screen.getByRole("button", { name: "Create free tenant" }));
+    expect(
+      await screen.findByText(
+        "The server returned an unexpected response (502). Please try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(document.body.textContent ?? "").not.toContain("Unexpected token");
+  });
+
+  it("a JSON error still shows the server detail (contract preserved)", async () => {
+    const body = JSON.stringify({ detail: "Slug already taken" });
+    mockSignupResponse({
+      ok: false,
+      status: 409,
+      text: async () => body,
+      json: async () => JSON.parse(body) as unknown,
+    } as unknown as Response);
+    openSignupAndFill();
+    fireEvent.click(screen.getByRole("button", { name: "Create free tenant" }));
+    expect(await screen.findByText("Slug already taken")).toBeInTheDocument();
+  });
+
+  it("a JSON success still renders the issued key (contract preserved)", async () => {
+    const body = JSON.stringify({
+      tenant_id: "t-1",
+      slug: "acme",
+      plan_code: "free",
+      api_key: "mbs_test_key_shown_once",
+      message: "Tenant created.",
+    });
+    mockSignupResponse({
+      ok: true,
+      status: 201,
+      text: async () => body,
+      json: async () => JSON.parse(body) as unknown,
+    } as unknown as Response);
+    openSignupAndFill();
+    fireEvent.click(screen.getByRole("button", { name: "Create free tenant" }));
+    expect(await screen.findByText("Tenant created.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your API key")).toHaveValue("mbs_test_key_shown_once");
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* PR-G — InfoPage nav works from any route                           */
+/*   Bare "#features" links only changed the info page's own hash.    */
+/*   Header links are now "/#features" etc., brand/Home "/", and the  */
+/*   landing page scrolls to the anchor on a fresh load.              */
+/* ------------------------------------------------------------------ */
+describe("InfoPage navigation (PR-G)", () => {
+  it.each(["/terms", "/privacy", "/security", "/status", "/verify"])(
+    "header links on %s point at /#anchors and /",
+    (path) => {
+      goTo(path);
+      render(<App />);
+      expect(screen.getByRole("link", { name: "Features" })).toHaveAttribute("href", "/#features");
+      expect(screen.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/#pricing");
+      expect(screen.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/#docs");
+      expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    },
+  );
+
+  it("landing scrolls to the anchor on a fresh load with a hash (/#pricing)", async () => {
+    scrollIntoViewMock().mockClear();
+    goTo("/#pricing");
+    render(<App />);
+    expect(
+      screen.getByRole("heading", { name: "Deploy your way. Pay for what you use." }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoViewMock()).toHaveBeenCalled());
+    const targets = scrollIntoViewMock().mock.instances as Element[];
+    expect(targets.some((el) => el.id === "pricing")).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* PR-G — per-route title / meta                                      */
+/*   One index.html serves every route; App applies the route's       */
+/*   title, description, og tags and canonical on mount and on route  */
+/*   change. jsdom starts with an empty head, so the tags asserted    */
+/*   here are the ones applyRouteMeta created/updated.                */
+/* ------------------------------------------------------------------ */
+describe("per-route title and meta (PR-G)", () => {
+  function metaContent(selector: string): string | null {
+    return document.head.querySelector(selector)?.getAttribute("content") ?? null;
+  }
+  function canonicalHref(): string | null {
+    return document.head.querySelector('link[rel="canonical"]')?.getAttribute("href") ?? null;
+  }
+
+  it("/verify sets its own title, description, og tags and canonical", () => {
+    goTo("/verify");
+    render(<App />);
+    expect(document.title).toBe("Verify a Receipt — MemoryBridge");
+    expect(metaContent('meta[name="description"]')).toContain("without an API key");
+    expect(metaContent('meta[property="og:title"]')).toBe("Verify a Receipt — MemoryBridge");
+    expect(metaContent('meta[property="og:description"]')).toContain("without an API key");
+    expect(metaContent('meta[property="og:type"]')).toBe("website");
+    expect(canonicalHref()).toBe(`${window.location.origin}/verify`);
+    expect(metaContent('meta[property="og:url"]')).toBe(`${window.location.origin}/verify`);
+  });
+
+  it("home keeps the static index.html title and canonical", () => {
+    goTo("/");
+    render(<App />);
+    expect(document.title).toBe(
+      "MemoryBridge — The Permanent Memory Infrastructure for AI Agents",
+    );
+    expect(metaContent('meta[name="description"]')).toContain(
+      "the permanent memory infrastructure for AI agents",
+    );
+    expect(canonicalHref()).toBe(`${window.location.origin}/`);
+  });
+
+  it("a hash change to an info page updates the title (and canonicalises to the pathname)", () => {
+    render(<App />);
+    expect(document.title).toContain("Permanent Memory Infrastructure");
+    goTo("/#/privacy");
+    fireEvent(window, new Event("hashchange"));
+    expect(document.title).toBe("Privacy Policy — MemoryBridge");
+    expect(metaContent('meta[name="description"]')).toContain("Draft pending legal review");
+    expect(canonicalHref()).toBe(`${window.location.origin}/privacy`);
+  });
+
+  it("/signin and /login share the sign-in title; /login canonicalises to /signin", () => {
+    goTo("/signin");
+    const first = render(<App />);
+    expect(document.title).toBe("Sign in — MemoryBridge");
+    expect(canonicalHref()).toBe(`${window.location.origin}/signin`);
+    first.unmount();
+
+    goTo("/login");
+    render(<App />);
+    expect(document.title).toBe("Sign in — MemoryBridge");
+    expect(canonicalHref()).toBe(`${window.location.origin}/signin`);
   });
 });

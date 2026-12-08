@@ -547,13 +547,24 @@ export default function HeroScene() {
 
     function loop() {
       if (disposed) return;
-      if (!visible || document.hidden) return; // paused; restarted by observer/visibility
+      if (!visible || document.hidden) {
+        // Paused; restarted by observer/visibility. Clear raf first:
+        // this callback has already fired, so leaving its id in `raf`
+        // would make start() believe a frame is still pending and
+        // never restart the loop.
+        raf = 0;
+        return;
+      }
       renderFrame();
       raf = requestAnimationFrame(loop);
     }
 
     function start() {
-      if (raf) return;
+      // Reduced motion means one static frame, full stop: the
+      // observer/visibility handlers call start() on every scroll or
+      // tab switch, and without this guard they would start the
+      // animation loop for exactly the users who asked not to have it.
+      if (raf || disposed || reduced) return;
       raf = requestAnimationFrame(loop);
     }
     function stop() {
@@ -574,6 +585,9 @@ export default function HeroScene() {
       camera.lookAt(0, 0.3, 0);
       camera.updateProjectionMatrix();
       renderer.setSize(w, h, false);
+      // setSize clears the canvas; in reduced-motion mode there is no
+      // loop to repaint it, so redraw the one static frame.
+      if (reduced) renderFrame();
     }
 
     function onPointer(e: PointerEvent) {

@@ -68,6 +68,15 @@ const API_URL = "https://memorybridge-api-production.up.railway.app";
 const REPO_URL = "https://github.com/mmhaidari2-hash/memorybridge";
 const CLIENT_URL = `${REPO_URL}/blob/main/memorybridge_client.py`;
 
+/* Card-checkout copy follows the live billing config, exactly like the
+   pricing headline already did: the plan cards and the comparison
+   table used to say "(coming soon)" / "Soon" unconditionally, which
+   went stale the day Stripe checkout went live. PLANS carries the
+   not-yet-live wording; Landing swaps in the live wording when
+   /v1/billing/config reports stripe_enabled. */
+const CHECKOUT_FEATURE_SOON = "Card checkout via Stripe (coming soon)";
+const CHECKOUT_FEATURE_LIVE = "Card checkout via Stripe";
+
 const PLANS: Plan[] = [
   {
     id: "free",
@@ -82,7 +91,7 @@ const PLANS: Plan[] = [
     name: "Starter",
     price: "$49",
     blurb: "For products with real users.",
-    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", "Card checkout via Stripe (coming soon)", "Everything in Free"],
+    features: ["50,000 ops / month", "10,000 memories", "Revocable + rotatable API keys", CHECKOUT_FEATURE_SOON, "Everything in Free"],
     cta: "Choose Starter",
   },
   {
@@ -90,7 +99,7 @@ const PLANS: Plan[] = [
     name: "Growth",
     price: "$199",
     blurb: "For teams shipping AI to many customers.",
-    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", "Card checkout via Stripe (coming soon)", "Highest quotas in the range"],
+    features: ["500,000 ops / month", "100,000 memories", "Everything in Starter", CHECKOUT_FEATURE_SOON, "Highest quotas in the range"],
     cta: "Choose Growth",
   },
 ];
@@ -1350,6 +1359,125 @@ function pageFromLocation(): InfoPageId | null {
   return null;
 }
 
+/* ---------------- Per-route title / meta (light, no SSR) ----------------
+   The SPA serves one index.html for every route, so without this every
+   page shared the home title and description (bad for bookmarks, tabs
+   and search snippets). App applies the route's entry on mount and on
+   every route change: document.title, meta description, og:title /
+   og:description / og:type / og:url, and the canonical link. The
+   static tags in index.html stay as the pre-JS defaults for "/".
+   Descriptions describe only what each page actually contains — the
+   legal pages say they are drafts, the dashboard says its numbers
+   are sample data. */
+type RouteMeta = { title: string; description: string; path: string };
+
+const HOME_META: RouteMeta = {
+  title: "MemoryBridge — The Permanent Memory Infrastructure for AI Agents",
+  description:
+    "MemoryBridge — the permanent memory infrastructure for AI agents. Encrypted, exact-recall memory with AES-256 — every operation logged to an audit trail. Deployable self-hosted or cloud-managed.",
+  path: "/",
+};
+
+const ROUTE_META: Record<string, RouteMeta> = {
+  "/": HOME_META,
+  "/verify": {
+    title: "Verify a Receipt — MemoryBridge",
+    description:
+      "Verify a MemoryBridge receipt: check a memory receipt's content hash and signature without an API key, and see what a valid verdict proves — and what it does not.",
+    path: "/verify",
+  },
+  "/terms": {
+    title: "Terms of Service — MemoryBridge",
+    description:
+      "Terms of Service for the hosted MemoryBridge service (v0.4) — encrypted memory persistence for AI agents through a versioned REST API. Draft pending legal review.",
+    path: "/terms",
+  },
+  "/privacy": {
+    title: "Privacy Policy — MemoryBridge",
+    description:
+      "MemoryBridge Privacy Policy: what we collect at signup, how memories are encrypted at rest, what we log, and what we never do with your data. Draft pending legal review.",
+    path: "/privacy",
+  },
+  "/security": {
+    title: "Security Disclosure — MemoryBridge",
+    description:
+      "MemoryBridge security disclosure: AES-256-GCM encryption, tenant isolation, audit logging, what we are not certified as, and how to report a vulnerability. Draft pending legal review.",
+    path: "/security",
+  },
+  "/status": {
+    title: "System Status — MemoryBridge",
+    description:
+      "MemoryBridge system status: a live check of the API /health endpoint from your browser. No uptime percentage is published.",
+    path: "/status",
+  },
+  "/dashboard": {
+    title: "Agent Management Dashboard — MemoryBridge",
+    description:
+      "MemoryBridge Agent Management Dashboard preview: agent nodes, memory inspector and encryption status. Sample data — illustrative only, not measurements of the live service.",
+    path: "/dashboard",
+  },
+  "/quickstart": {
+    title: "Quick Start — MemoryBridge",
+    description:
+      "MemoryBridge quick start: create an isolated tenant, secure your API key, and store your first encrypted memory with the REST API or the Python client.",
+    path: "/quickstart",
+  },
+  "/signin": {
+    title: "Sign in — MemoryBridge",
+    description:
+      "Sign in to MemoryBridge with your API key. v0.4 has no username-and-password login; your tenant is identified by its API key.",
+    path: "/signin",
+  },
+  "/billing/success": {
+    title: "Payment received — MemoryBridge",
+    description:
+      "Stripe confirmed the subscription. Your MemoryBridge tenant plan upgrades automatically via webhook.",
+    path: "/billing/success",
+  },
+  "/billing/cancel": {
+    title: "Checkout canceled — MemoryBridge",
+    description:
+      "No charge was made. You can return to MemoryBridge pricing and try again anytime.",
+    path: "/billing/cancel",
+  },
+};
+
+/* /login renders the same sign-in sheet as /signin; its canonical
+   points at /signin so the two URLs do not compete. */
+ROUTE_META["/login"] = ROUTE_META["/signin"];
+
+function routeMetaFor(info: InfoPageId | null, path: string): RouteMeta {
+  if (info) return ROUTE_META[`/${info}`] ?? HOME_META;
+  return ROUTE_META[path] ?? HOME_META;
+}
+
+function setMetaTag(attr: "name" | "property", key: string, content: string): void {
+  let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+  if (!el) {
+    el = document.createElement("meta");
+    el.setAttribute(attr, key);
+    document.head.appendChild(el);
+  }
+  el.setAttribute("content", content);
+}
+
+function applyRouteMeta(meta: RouteMeta): void {
+  document.title = meta.title;
+  setMetaTag("name", "description", meta.description);
+  setMetaTag("property", "og:title", meta.title);
+  setMetaTag("property", "og:description", meta.description);
+  setMetaTag("property", "og:type", "website");
+  const canonical = `${window.location.origin}${meta.path}`;
+  setMetaTag("property", "og:url", canonical);
+  let link = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!link) {
+    link = document.createElement("link");
+    link.setAttribute("rel", "canonical");
+    document.head.appendChild(link);
+  }
+  link.setAttribute("href", canonical);
+}
+
 function InfoSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="info-section">
@@ -1378,17 +1506,24 @@ function InfoPage({ page }: { page: InfoPageId }) {
     <div className="site">
       <div className="sticky-header-wrapper">
       <header className="nav is-scrolled">
-        <a className="brand" href="#/">
+        <a className="brand" href="/">
           <BrandMark />
           MemoryBridge
         </a>
+        {/* Full path + hash, not bare "#features": from /terms etc. a
+            bare hash only changes this page's hash and never reaches
+            the landing sections. "/#features" loads the landing page,
+            whose mount effect scrolls to the anchor. The brand/Home
+            links use "/" for the same reason — "#/" left a pathname
+            info page (e.g. /terms) on itself, because the pathname
+            still resolved to the same page. */}
         <nav className="nav-links" aria-label="Main">
-          <a href="#features">Features</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#docs">Docs</a>
+          <a href="/#features">Features</a>
+          <a href="/#pricing">Pricing</a>
+          <a href="/#docs">Docs</a>
         </nav>
         <div className="nav-actions">
-          <a className="btn btn-glow btn-sm" href="#/">
+          <a className="btn btn-glow btn-sm" href="/">
             Home
           </a>
         </div>
@@ -1433,7 +1568,7 @@ function InfoPage({ page }: { page: InfoPageId }) {
                 <p>
                   v0.4 carries no uptime SLA and no uptime percentage is published. The live{" "}
                   <code>/health</code> endpoint is the honest status signal — see{" "}
-                  <a href="#/status">System Status</a>.
+                  <a href="/status">System Status</a>.
                 </p>
               </InfoSection>
               <InfoSection title="5. Your responsibilities">
@@ -1563,17 +1698,17 @@ function InfoPage({ page }: { page: InfoPageId }) {
           )}
           {page === "verify" && <VerifyPageContent />}
           <p className="info-back">
-            <a href="#/">← Back to home</a>
+            <a href="/">← Back to home</a>
             {" · "}
-            <a href="#/terms">Terms</a>
+            <a href="/terms">Terms</a>
             {" · "}
-            <a href="#/privacy">Privacy</a>
+            <a href="/privacy">Privacy</a>
             {" · "}
-            <a href="#/security">Security Disclosure</a>
+            <a href="/security">Security Disclosure</a>
             {" · "}
-            <a href="#/status">System Status</a>
+            <a href="/status">System Status</a>
             {" · "}
-            <a href="#/verify">Verify a Receipt</a>
+            <a href="/verify">Verify a Receipt</a>
           </p>
         </div>
       </main>
@@ -1626,6 +1761,15 @@ export default function App() {
     typeof window !== "undefined"
       ? window.location.pathname.replace(/\/+$/, "") || "/"
       : "/";
+
+  /* Per-route title/meta: runs on mount and whenever the route
+     changes (hash routing flips `info`; pathname routes remount the
+     app on a full navigation). Hash-routed info pages canonicalise
+     to their pathname form (/terms, not /#/terms). */
+  useEffect(() => {
+    applyRouteMeta(routeMetaFor(info, path));
+  }, [info, path]);
+
   if (path === "/billing/success") {
     return <BillingResult kind="success" />;
   }
@@ -1740,6 +1884,23 @@ function Landing({
     return () => window.clearTimeout(t);
   }, [scrollToId]);
 
+  /* Anchor deep-link on a fresh load (/#pricing from an info page's
+     nav, or a shared /#docs link): the browser looks for the anchor
+     before React has rendered the section, so it never scrolls.
+     Hash *changes* are handled by App's hashchange listener; this
+     covers the initial mount only. Route hashes (#/terms) are not
+     anchors — Landing never renders for those, and the "/" guard
+     keeps this effect honest regardless. */
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!id || id.startsWith("/")) return;
+    const t = window.setTimeout(
+      () => document.getElementById(id)?.scrollIntoView(),
+      60,
+    );
+    return () => window.clearTimeout(t);
+  }, []);
+
   useEffect(() => {
     fetch(apiUrl("/v1/billing/config"))
       .then((r) => (r.ok ? r.json() : null))
@@ -1797,10 +1958,27 @@ function Landing({
           plan_code: activePlan,
         }),
       });
-      const data = await response.json();
+      /* Read the body as text first: a proxy 502 answers HTML, and
+         response.json() on it threw "Unexpected token '<'" straight
+         into the form. A non-JSON body now yields a readable error
+         naming the status; JSON responses keep the exact contract
+         below (detail extraction, then the result). */
+      const bodyText = await response.text();
+      let data: { detail?: unknown } | null = null;
+      try {
+        data = JSON.parse(bodyText) as { detail?: unknown } | null;
+      } catch {
+        throw new Error(
+          `The server returned an unexpected response (${response.status}). Please try again.`,
+        );
+      }
       if (!response.ok) {
         const detail = data?.detail;
-        const message = typeof detail === "string" ? detail : detail?.message || "Signup failed. Check details and try again.";
+        const message =
+          typeof detail === "string"
+            ? detail
+            : (detail as { message?: string } | null | undefined)?.message ||
+              "Signup failed. Check details and try again.";
         throw new Error(message);
       }
       setResult(data as SignupResult);
@@ -1989,7 +2167,11 @@ function Landing({
                     <p className="plan-blurb">{p.blurb}</p>
                     <ul>
                       {p.features.map((feature) => (
-                        <li key={feature}>{feature}</li>
+                        <li key={feature}>
+                          {stripeEnabled && feature === CHECKOUT_FEATURE_SOON
+                            ? CHECKOUT_FEATURE_LIVE
+                            : feature}
+                        </li>
                       ))}
                     </ul>
                     <button
@@ -2533,7 +2715,12 @@ function Landing({
                 <tr><td>Usage metering + HTTP 402 limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Prometheus metrics + rate limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Self-hosting (Docker + Postgres)</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
-                <tr><td>Card checkout via Stripe (coming soon)</td><td>—</td><td>Soon</td><td>Soon</td></tr>
+                <tr>
+                  <td>{stripeEnabled ? CHECKOUT_FEATURE_LIVE : CHECKOUT_FEATURE_SOON}</td>
+                  <td>—</td>
+                  <td>{stripeEnabled ? "Included" : "Soon"}</td>
+                  <td>{stripeEnabled ? "Included" : "Soon"}</td>
+                </tr>
               </tbody>
             </table>
           </div>

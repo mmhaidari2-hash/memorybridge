@@ -31,16 +31,18 @@ WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
 # M5 polish (hard-test round 2, F-R2-5): public page URLs listed in
 # /sitemap.xml — the SPA pages plus the API docs. Kept in one place so
 # the sitemap and its test cannot drift apart.
+# PR-G (frontend + SEO hardening): only real content pages are listed.
+# /quickstart and /dashboard render the landing page scrolled to a
+# section (duplicate content of /), and /signin + /login render the
+# landing page with the sign-in sheet open — empty shells for a
+# crawler, so they stay served by the SPA fallback below but leave
+# the sitemap. /docs stays: it is the real API reference.
 SITEMAP_PAGE_PATHS = (
     "/",
     "/terms",
     "/privacy",
     "/security",
     "/status",
-    "/quickstart",
-    "/dashboard",
-    "/signin",
-    "/login",
     "/verify",
     "/docs",
 )
@@ -242,8 +244,13 @@ if WEB_DIST.exists():
 
     @app.get("/robots.txt")
     def robots_txt():
+        # The Sitemap directive must be an absolute URL (a relative
+        # "/sitemap.xml" is ignored by crawlers). PUBLIC_BASE_URL is
+        # already stripped of its trailing slash in app/config.py;
+        # rstrip again here so the join stays correct either way.
+        base = get_settings().public_base_url.rstrip("/")
         return PlainTextResponse(
-            "User-agent: *\nAllow: /\n\nSitemap: /sitemap.xml\n",
+            f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n",
             media_type="text/plain",
         )
 
