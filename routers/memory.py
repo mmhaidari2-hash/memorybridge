@@ -1,10 +1,14 @@
 import base64
 import hashlib
 import hmac
+import logging
 import secrets
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import or_, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,10 +42,145 @@ from app.service_auth import verify_service_api_key
 
 router = APIRouter(tags=["Memory"])
 
+logger = logging.getLogger("memorybridge.memory")
+
 # Generic 404 for every "no such memory session" case. One wording for
 # unknown tokens, foreign tokens and missing sessions alike, so the
 # response never reveals which of the three happened.
 GENERIC_NOT_FOUND = "Memory session not found"
+
+# Expired-row purge batch size (see purge_expired_once). 500 keeps
+# each purge transaction short while draining any realistic backlog
+# in a handful of commits per 60s tick.
+MEMORY_PURGE_BATCH_SIZE = 500
+
+
+# --- TTL expiry (migration 0016) -------------------------------------------
+#
+# expires_at NULL = never expires. An expired memory behaves exactly
+# like a missing one on every path (recall/verify/update/delete 404,
+# list excludes it, public verify answers no_receipt); the row itself
+# is removed by purge_expired_once on the lifespan background loop,
+# or inline when a store collides with the expired corpse.
+
+
+def _is_expired(record: MemoryRecord, now: Optional[datetime] = None) -> bool:
+    """True iff the record has a TTL and it has passed (<= now)."""
+    if record.expires_at is None:
+        return False
+    return record.expires_at <= (now if now is not None else utc_now())
+
+
+def _not_expired_filter(now: datetime):
+    """Query filter keeping never-expiring and not-yet-expired rows."""
+    return or_(
+        MemoryRecord.expires_at.is_(None),
+        MemoryRecord.expires_at > now,
+    )
+
+
+def _memories_counter_exists(db: Session) -> bool:
+    """True iff tenant_subscriptions.memories_count exists at runtime.
+
+    The counter column is added by migration 0014 (a separate slice
+    that merges before this one). Until it lands, every decrement
+    below is a silent no-op; after it lands, purge/inline deletes
+    keep the counter exact. Inspected per call — never cached — so a
+    schema change mid-process is picked up on the next purge tick.
+
+    The inspector runs on the session's own connection, never the
+    engine: an engine-level inspector checks a connection out of the
+    pool and returns it with a rollback, which on a single-connection
+    pool (SQLite StaticPool) silently undoes the uncommitted DELETE
+    this guard exists to accompany.
+    """
+    insp = sa_inspect(db.connection())
+    if "tenant_subscriptions" not in insp.get_table_names():
+        return False
+    return any(
+        column["name"] == "memories_count"
+        for column in insp.get_columns("tenant_subscriptions")
+    )
+
+
+def _decrement_memories_counter(db: Session, tenant_id: str, count: int) -> None:
+    """Floored decrement of the 0014 counter for ``count`` deletions.
+
+    No-op when the column does not exist yet (pre-0014 merge). The
+    CASE floors at 0 even if the counter ever drifted below the
+    number of rows being deleted, so it can never go negative.
+    """
+    if count <= 0 or not _memories_counter_exists(db):
+        return
+    db.execute(
+        text(
+            "UPDATE tenant_subscriptions "
+            "SET memories_count = CASE WHEN memories_count > :n "
+            "THEN memories_count - :n ELSE 0 END "
+            "WHERE tenant_id = :tenant_id"
+        ),
+        {"n": count, "tenant_id": tenant_id},
+    )
+
+
+def _delete_expired_record(db: Session, record: MemoryRecord) -> None:
+    """Delete one expired row inside the caller's transaction.
+
+    Used when a store collides with an expired corpse (same
+    idempotency key or session token): expired means not-found, so
+    the fresh store must not 409 against a dead row. Flushes so the
+    unique constraints are clear before the insert; the caller owns
+    the commit. Counter decrement rides the same transaction.
+    """
+    tenant_id = record.tenant_id
+    db.delete(record)
+    db.flush()
+    _decrement_memories_counter(db, tenant_id, 1)
+
+
+def purge_expired_once(
+    db: Session,
+    *,
+    batch_size: int = MEMORY_PURGE_BATCH_SIZE,
+    now: Optional[datetime] = None,
+) -> int:
+    """Delete every expired memory row, in batches. Returns the count.
+
+    One call drains the whole backlog: batches of ``batch_size``
+    expired rows are deleted and committed one batch at a time, with
+    the 0014 memories_count decremented per tenant in the same
+    transaction (guarded — a no-op before that column exists). The
+    lifespan loop in main.py calls this every 60s; tests call it
+    directly. ``now`` is fixed for the whole call so a long drain
+    cannot chase its own tail.
+    """
+    cutoff = now if now is not None else utc_now()
+    total = 0
+    while True:
+        rows = (
+            db.query(MemoryRecord.id, MemoryRecord.tenant_id)
+            .filter(
+                MemoryRecord.expires_at.isnot(None),
+                MemoryRecord.expires_at <= cutoff,
+            )
+            .order_by(MemoryRecord.expires_at.asc())
+            .limit(batch_size)
+            .all()
+        )
+        if not rows:
+            return total
+        per_tenant: dict[str, int] = {}
+        for _record_id, tenant_id in rows:
+            per_tenant[tenant_id] = per_tenant.get(tenant_id, 0) + 1
+        db.query(MemoryRecord).filter(
+            MemoryRecord.id.in_([record_id for record_id, _t in rows])
+        ).delete(synchronize_session=False)
+        for tenant_id, count in per_tenant.items():
+            _decrement_memories_counter(db, tenant_id, count)
+        db.commit()
+        total += len(rows)
+        if len(rows) < batch_size:
+            return total
 
 
 def get_user(db: Session, tenant_id: str, user_token: str) -> User:
@@ -130,7 +269,9 @@ def get_memory(db: Session, tenant_id: str, user: User, session_token: str) -> M
         )
         .first()
     )
-    if not record:
+    # An expired memory is indistinguishable from a missing one:
+    # same generic 404, same audit shape on the read paths above.
+    if not record or _is_expired(record):
         raise HTTPException(status_code=404, detail=GENERIC_NOT_FOUND)
     return record
 
@@ -441,6 +582,13 @@ def store_memory(
     are never persisted. Concurrent duplicate stores collapse to one
     row via the unique constraint on
     (tenant_id, user_id, idempotency_key_hash).
+
+    TTL: ``ttl_seconds`` (1..315360000) sets expires_at =
+    created_at + ttl; omitted means the memory never expires. The
+    TTL is not part of the idempotency fingerprint: a replay before
+    expiry returns the original response (original expiry included),
+    and a replay after expiry finds no live record — the expired
+    corpse is removed and the store creates a fresh memory.
     """
     rate_limiter.check(f"api:{auth.tenant_id}")
 
@@ -465,6 +613,13 @@ def store_memory(
             tenant_id=auth.tenant_id, user_id=user.id, key_hash=key_hash
         )
         existing = _find_idempotent_record(db, auth.tenant_id, user.id, key_hash)
+        if existing is not None and _is_expired(existing):
+            # Expired = not found: remove the corpse (same transaction,
+            # counter-guarded) so this replay stores fresh instead of
+            # resurrecting expired content or colliding with the
+            # unique idempotency constraint.
+            _delete_expired_record(db, existing)
+            existing = None
         if existing is not None:
             if (
                 existing.idempotency_fingerprint == fingerprint
@@ -499,11 +654,27 @@ def store_memory(
         session_token = payload.session_token or f"sess_{secrets.token_urlsafe(24)}"
     session_hash = hash_token(session_token)
 
+    # An expired row holding this session token is a corpse, not a
+    # conflict: remove it so the store below creates fresh. A live
+    # row still falls through to the IntegrityError -> 409 path.
+    stale = (
+        db.query(MemoryRecord)
+        .filter(
+            MemoryRecord.tenant_id == auth.tenant_id,
+            MemoryRecord.user_id == user.id,
+            MemoryRecord.session_token_hash == session_hash,
+        )
+        .first()
+    )
+    if stale is not None and _is_expired(stale):
+        _delete_expired_record(db, stale)
+
     encrypted, key_version = encrypt_text(
         payload.summary,
         tenant_id=auth.tenant_id,
         user_id=user.id,
     )
+    created_at = utc_now()
     record = MemoryRecord(
         tenant_id=auth.tenant_id,
         user_id=user.id,
@@ -513,6 +684,13 @@ def store_memory(
         key_version=key_version,
         idempotency_key_hash=key_hash,
         idempotency_fingerprint=fingerprint,
+        expires_at=(
+            created_at + timedelta(seconds=payload.ttl_seconds)
+            if payload.ttl_seconds is not None
+            else None
+        ),
+        created_at=created_at,
+        updated_at=created_at,
     )
     db.add(record)
     try:
@@ -541,7 +719,7 @@ def store_memory(
         if key_hash is not None:
             user = get_user(db, auth.tenant_id, payload.user_token)
             winner = _find_idempotent_record(db, auth.tenant_id, user.id, key_hash)
-            if winner is not None and (
+            if winner is not None and not _is_expired(winner) and (
                 winner.idempotency_fingerprint == fingerprint
                 and winner.session_token_hash == hash_token(session_token)
             ):
@@ -811,7 +989,10 @@ def public_verify_memory(
     # receipt-less-record body below, so the endpoint is not an oracle
     # for whether a memory_id exists.
     record = db.query(MemoryRecord).filter(MemoryRecord.id == memory_id).first()
-    if record is None:
+    # An expired memory answers exactly like an unknown id (same
+    # no_receipt body, no audit row): expiry must not become an
+    # existence oracle either.
+    if record is None or _is_expired(record):
         return PublicVerifyResponse(memory_id=memory_id, status="no_receipt")
 
     # 4. No stored receipt at all -> 200 no_receipt (audited). A
@@ -1015,7 +1196,10 @@ def list_memory_sessions(
     base_query = db.query(MemoryRecord).filter(
         MemoryRecord.tenant_id == auth.tenant_id,
         MemoryRecord.user_id == user.id,
+        _not_expired_filter(utc_now()),
     )
+    if payload.stage is not None:
+        base_query = base_query.filter(MemoryRecord.stage == payload.stage)
     total_count = base_query.count()
     records = (
         base_query.order_by(MemoryRecord.updated_at.desc())

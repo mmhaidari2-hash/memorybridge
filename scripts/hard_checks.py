@@ -1,4 +1,4 @@
-"""Five adversarial hard checks against MemoryBridge v0.4."""
+"""Six adversarial hard checks against MemoryBridge v0.4."""
 
 from __future__ import annotations
 
@@ -28,10 +28,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.audit import audit_chain_scopes, flush_audit, verify_audit_chain
 from app.billing import ensure_plans
 from app.config import clear_settings_cache
-from app.database import Base, get_db
-from app.models import MemoryRecord, Plan, User
+from app.database import Base, get_db, set_session_factory
+from app.models import AuditEvent, MemoryRecord, Plan, User
 from app.rate_limit import rate_limiter
 from app.security import decrypt_text, encrypt_text, hash_token
 from main import app
@@ -46,6 +47,10 @@ engine = create_engine(
 )
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base.metadata.create_all(bind=engine)
+# The audit worker writes through app.database.create_session, not the
+# get_db override: bind it to this engine or audit rows (and the hash
+# chain check below) would land in the DATABASE_URL database instead.
+set_session_factory(SessionLocal)
 
 
 def override_get_db():
@@ -64,6 +69,10 @@ ADM = {"X-MemoryBridge-Admin-Key": ADMIN_API_KEY}
 
 
 def reset():
+    # Drain queued audit rows into the current tables first: dropping
+    # them mid-flight would strand the worker writing into tables
+    # that no longer exist.
+    flush_audit(timeout=5)
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     rate_limiter.reset()
@@ -312,29 +321,123 @@ def hard_5_spoofed_auth_and_duplicate_session():
     ok("5. Spoofed auth + dup session", "spoofed keys rejected; duplicate session returns 409")
 
 
+def hard_6_audit_hash_chain_tamper_evidence():
+    """The audit hash chain verifies clean, then catches a tampered row."""
+    reset()
+    tenant = client.post(
+        "/v1/admin/tenants",
+        json={"name": "ChainCo", "slug": "chain-co"},
+        headers=ADM,
+    ).json()
+    key = client.post(
+        f"/v1/admin/tenants/{tenant['id']}/keys", json={"name": "c"}, headers=ADM
+    ).json()["api_key"]
+    headers = {"X-MemoryBridge-Key": key}
+
+    user = client.post("/v1/auth/token", json={}, headers=headers).json()["user_token"]
+    sessions = []
+    for i in range(3):
+        stored = client.post(
+            "/v1/memory/store",
+            json={"user_token": user, "summary": f"chain probe {i}"},
+            headers=headers,
+        )
+        if stored.status_code != 201:
+            fail("6. Audit hash chain", f"store {i} failed: {stored.status_code}")
+        sessions.append(stored.json()["session_token"])
+    recalled = client.post(
+        "/v1/memory/recall",
+        json={"user_token": user, "session_token": sessions[0]},
+        headers=headers,
+    )
+    if recalled.status_code != 200:
+        fail("6. Audit hash chain", f"recall failed: {recalled.status_code}")
+    if not flush_audit(timeout=10):
+        fail("6. Audit hash chain", "audit queue did not drain")
+
+    with SessionLocal() as db:
+        scopes = audit_chain_scopes(db)
+        if tenant["id"] not in scopes:
+            fail("6. Audit hash chain", f"tenant scope missing from {scopes}")
+        total_checked = 0
+        for scope in scopes:
+            chain_ok, first_bad, checked = verify_audit_chain(db, scope)
+            if not chain_ok:
+                fail(
+                    "6. Audit hash chain",
+                    f"scope {scope} failed verification at {first_bad}",
+                )
+            total_checked += checked
+        # The tenant scope alone must carry multiple chained events
+        # (key issue + 3 stores + recall, at minimum).
+        tenant_ok, _bad, tenant_checked = verify_audit_chain(db, tenant["id"])
+        if not tenant_ok or tenant_checked < 3:
+            fail(
+                "6. Audit hash chain",
+                f"tenant chain too short: ok={tenant_ok} checked={tenant_checked}",
+            )
+        legacy = (
+            db.query(AuditEvent)
+            .filter(AuditEvent.event_hash.is_(None))
+            .count()
+        )
+
+        # Tamper: rewrite one chained row's action behind the API's
+        # back. Verification must fail at exactly that row.
+        victim = (
+            db.query(AuditEvent)
+            .filter(
+                AuditEvent.tenant_id == tenant["id"],
+                AuditEvent.event_hash.isnot(None),
+            )
+            .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
+            .offset(1)
+            .first()
+        )
+        victim_id = victim.id
+        db.execute(
+            text("UPDATE audit_events SET action = 'memory.forged' WHERE id = :id"),
+            {"id": victim_id},
+        )
+        db.commit()
+        tamper_ok, first_bad, _checked = verify_audit_chain(db, tenant["id"])
+        if tamper_ok or first_bad != victim_id:
+            fail(
+                "6. Audit hash chain",
+                f"tamper not caught at victim: ok={tamper_ok} first_bad={first_bad}",
+            )
+
+    ok(
+        "6. Audit hash chain",
+        f"all scopes verify ({total_checked} chained rows, {legacy} legacy); "
+        "forged action caught at the tampered row",
+    )
+
+
 CHECKS = [
     hard_1_cross_tenant_memory_theft,
     hard_2_ciphertext_transplant_aad,
     hard_3_quota_hard_stop_and_upgrade,
     hard_4_revoked_key_and_plaintext_absence,
     hard_5_spoofed_auth_and_duplicate_session,
+    hard_6_audit_hash_chain_tamper_evidence,
 ]
 
 
 def main() -> int:
-    print("=== MemoryBridge hard checks (5) ===")
+    print("=== MemoryBridge hard checks (6) ===")
     passed = 0
     for fn in CHECKS:
         try:
             fn()
             passed += 1
         except Exception as exc:
-            if not str(exc).startswith(tuple(f"{i}." for i in range(1, 6))):
+            if not str(exc).startswith(tuple(f"{i}." for i in range(1, 7))):
                 print(f"FAIL | {fn.__name__}")
                 print(f"       unexpected error: {exc}")
                 traceback.print_exc()
             return 1
-    print(f"=== RESULT: {passed}/5 PASS ===")
+    print(f"=== RESULT: {passed}/6 PASS ===")
     return 0
 
 

@@ -20,6 +20,9 @@ class MemoryStore(BaseModel):
     session_token: Optional[str] = Field(default=None, min_length=16, max_length=256)
     stage: Optional[str] = Field(default=None, max_length=100)
     summary: str = Field(min_length=1, max_length=100_000)
+    # TTL in seconds (migration 0016): 1s..10 years. Omitted = the
+    # memory never expires. Out-of-range values are a 422.
+    ttl_seconds: Optional[int] = Field(default=None, ge=1, le=315_360_000)
 
 
 class MemoryRecall(BaseModel):
@@ -119,6 +122,10 @@ class MemoryListRequest(BaseModel):
     user_token: str = Field(min_length=16, max_length=256)
     limit: int = Field(default=50, ge=1, le=200)
     offset: int = Field(default=0, ge=0)
+    # Exact stage match, same free-form validation as store's stage
+    # (max 100 chars, no enum): an unknown stage matches nothing and
+    # returns an empty list. Omitted = all stages.
+    stage: Optional[str] = Field(default=None, max_length=100)
 
 
 class MemorySessionMeta(BaseModel):
