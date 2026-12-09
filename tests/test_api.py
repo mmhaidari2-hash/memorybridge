@@ -135,7 +135,8 @@ def test_create_store_recall_update_delete_flow_and_hashes_credentials():
         assert memory.session_token_hash == hash_token(session_token)
         assert session_token not in memory.session_token_hash
         assert memory.encrypted_content != "First encrypted memory"
-        assert memory.key_version == 1
+        # PR-E: new writes store the HKDF version (100 + master v1).
+        assert memory.key_version == 101
         assert db.query(AuditEvent).filter(AuditEvent.action == "memory.store").count() == 1
 
     recall_response = client.post(

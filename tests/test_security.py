@@ -6,7 +6,7 @@ os.environ.setdefault("ENCRYPTION_KEY", base64.b64encode(b"x" * 32).decode("asci
 os.environ.setdefault("SERVICE_API_KEYS", "mbs_test_service_key_abcdefghijklmnopqrstuvwxyz")
 os.environ.setdefault("TOKEN_HASH_PEPPER", base64.b64encode(b"p" * 32).decode("ascii"))
 
-from app.config import clear_settings_cache, get_settings
+from app.config import HKDF_OFFSET, clear_settings_cache, get_settings
 from app.security import decrypt_text, encrypt_text, hash_token
 
 clear_settings_cache()
@@ -21,7 +21,9 @@ def test_encrypt_decrypt_round_trip_with_aad():
     )
 
     assert encrypted != plaintext
-    assert version == get_settings().keyring.active_version
+    # New writes use the per-tenant HKDF DEK of the active master
+    # version, stored as HKDF_OFFSET + master version (PR-E).
+    assert version == HKDF_OFFSET + get_settings().keyring.active_version
     assert (
         decrypt_text(
             encrypted,

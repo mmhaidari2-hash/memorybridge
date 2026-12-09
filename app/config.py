@@ -13,9 +13,23 @@ from typing import Dict, FrozenSet, Tuple
 from urllib.parse import urlparse
 
 
+# Stored key_versions >= HKDF_OFFSET are per-tenant HKDF DEKs derived
+# from master version (stored - HKDF_OFFSET); stored versions below
+# the offset are legacy rows encrypted with the master key directly
+# (see app/security.py). Master versions must therefore stay below
+# the offset, or a legacy stored version would be ambiguous.
+HKDF_OFFSET = 100
+
+
 @dataclass(frozen=True)
 class EncryptionKeyring:
-    """Versioned AES-256 keys. New writes use active_version; reads use stored version."""
+    """Versioned AES-256 MASTER keys (versions 1..99).
+
+    New writes use a per-tenant DEK derived from active_version and
+    store ``HKDF_OFFSET + active_version`` as the row's key_version;
+    reads dispatch on the stored version (HKDF DEK or legacy master
+    key). See app/security.py.
+    """
 
     keys: Dict[int, bytes]
     active_version: int
@@ -135,6 +149,11 @@ def _parse_keyring() -> EncryptionKeyring:
                 raise RuntimeError("ENCRYPTION_KEYS versions must be integers") from exc
             if version < 1:
                 raise RuntimeError("ENCRYPTION_KEYS versions must be >= 1")
+            if version >= HKDF_OFFSET:
+                raise RuntimeError(
+                    "ENCRYPTION_KEYS versions must be < 100 "
+                    "(100+ is reserved for HKDF-derived per-tenant key versions)"
+                )
             if version in keys:
                 raise RuntimeError(f"Duplicate ENCRYPTION_KEYS version: {version}")
             keys[version] = _decode_aes_key(key_raw.strip(), f"ENCRYPTION_KEYS[{version}]")
