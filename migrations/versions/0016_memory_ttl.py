@@ -20,14 +20,33 @@ branch_labels = None
 depends_on = None
 
 
+
+def _existing_columns(table: str) -> set:
+    inspector = sa.inspect(op.get_bind())
+    return {c["name"] for c in inspector.get_columns(table)}
+
+
+def _add_column_if_missing(table: str, column: sa.Column) -> None:
+    # ensure_schema.repair() heals these columns at app startup, so on a
+    # live DB they may already exist while alembic_version still points
+    # at the previous revision. Adding unconditionally would fail with
+    # DuplicateColumn and strand the migration.
+    if column.name not in _existing_columns(table):
+        op.add_column(table, column)
+
 def upgrade() -> None:
-    op.add_column(
+    _add_column_if_missing(
         "memory_records",
         sa.Column("expires_at", sa.DateTime, nullable=True),
     )
-    op.create_index(
-        "ix_memory_records_expires_at", "memory_records", ["expires_at"]
-    )
+    inspector = sa.inspect(op.get_bind())
+    existing_indexes = {
+        ix["name"] for ix in inspector.get_indexes("memory_records")
+    }
+    if "ix_memory_records_expires_at" not in existing_indexes:
+        op.create_index(
+            "ix_memory_records_expires_at", "memory_records", ["expires_at"]
+        )
 
 
 def downgrade() -> None:
