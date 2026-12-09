@@ -559,6 +559,19 @@ def _alembic_config(sqlalchemy_url):
     return cfg
 
 
+def _head_revision() -> str:
+    """The migration chain's current head, read from the chain itself.
+
+    No pinned revision (same pattern as test_pg_smoke): pinning the
+    head re-breaks this file on every migration that lands above
+    0012, while the receipt-column assertions below are what this
+    test actually owns.
+    """
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory.from_config(_alembic_config("sqlite://")).get_current_head()
+
+
 def test_migration_sqlite_round_trip(monkeypatch, tmp_path, api_client):
     """Scratch SQLite: upgrade to 0012 applies it, downgrade -1 drops
     the columns, upgrade to 0012 re-applies them.
@@ -606,15 +619,15 @@ def test_migration_sqlite_round_trip(monkeypatch, tmp_path, api_client):
 )
 def test_migration_postgres_columns_at_head(api_client):
     """PG mode: conftest built this DB via `alembic upgrade head`, so
-    the version row must be at head (0013 since hardening PR-A; the
-    0012 receipt columns ride along) and the five columns must exist
-    with the exact names/nullability of §3.2."""
+    the version row must be at the chain head (the 0012 receipt
+    columns ride along) and the five columns must exist with the
+    exact names/nullability of §3.2."""
     pg_engine = create_engine(PG_URL)
     with pg_engine.connect() as conn:
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0013_webhook_inbox_retry"
+    assert version == _head_revision()
     _assert_receipt_columns(
         {c["name"]: c for c in inspect(pg_engine).get_columns("memory_records")}
     )

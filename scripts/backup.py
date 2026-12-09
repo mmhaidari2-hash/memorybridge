@@ -667,6 +667,19 @@ def json_restore(dump_path: Path, target_url: str, *, force: bool,
                         {k: _deserialize_value(v) for k, v in row.items()}
                     )
                 )
+        # Recompute the O(1) memory counter (migration 0014) from the
+        # restored rows: a pre-0014 dump carries no memories_count in
+        # its tenant_subscriptions rows, so the inserts above
+        # defaulted it to 0 while memory_records rows were restored —
+        # recomputing here keeps counter == COUNT(*) per tenant.
+        session.execute(
+            text(
+                "UPDATE tenant_subscriptions SET memories_count = "
+                "(SELECT COUNT(*) FROM memory_records "
+                "WHERE memory_records.tenant_id = "
+                "tenant_subscriptions.tenant_id)"
+            )
+        )
         session.commit()
     # Schema was just built from the current models == head schema, so
     # stamping head is truthful (ensure_schema contract).

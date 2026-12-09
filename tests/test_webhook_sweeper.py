@@ -668,11 +668,18 @@ def test_dispute_for_unknown_customer_is_noop(stripe_settings):
 def test_migration_0013_sqlite_round_trip(monkeypatch, tmp_path):
     """Scratch SQLite: upgrade head applies 0013 (attempts/last_error/
     updated_at on stripe_webhook_inbox, existing rows backfilled),
-    downgrade -1 drops them, upgrade head re-applies them."""
+    downgrading past 0013 drops them, upgrade head re-applies them.
+
+    The head assertion reads the chain's current head dynamically
+    (same pattern as test_pg_smoke): with 0014 above 0013, pinning
+    "0013_webhook_inbox_retry" as the head would be stale, while the
+    0013 column/backfill assertions below are what this test owns.
+    """
     from pathlib import Path
 
     from alembic import command
     from alembic.config import Config
+    from alembic.script import ScriptDirectory
     from sqlalchemy import inspect, text
 
     url = f"sqlite:///{tmp_path / 'scratch-0013.db'}"
@@ -711,11 +718,13 @@ def test_migration_0013_sqlite_round_trip(monkeypatch, tmp_path):
                     "WHERE id = 'evt_pre_0013'"
                 )
             ).one()
-        assert version == "0013_webhook_inbox_retry"
+        assert version == ScriptDirectory.from_config(cfg).get_current_head()
         assert row.attempts == 0
         assert row.updated_at is not None
 
-        command.downgrade(cfg, "-1")
+        # Downgrade to just below 0013 (later migrations sit above it,
+        # so "-1" would no longer reach the 0013 columns).
+        command.downgrade(cfg, "0012_provable_memory_receipts")
         remaining = {
             c["name"] for c in inspect(scratch).get_columns("stripe_webhook_inbox")
         }

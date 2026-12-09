@@ -220,6 +220,11 @@ class TenantSubscription(Base):
     current_period_end = Column(DateTime, nullable=True)
     # Monotonic Stripe event.created watermark — drops out-of-order / stale webhooks.
     last_stripe_event_ts = Column(Integer, nullable=False, default=0)
+    # O(1) stored-memory counter (migration 0014): maintained
+    # transactionally by the store/delete paths so quota checks never
+    # COUNT(*) memory_records. Invariant: equals the tenant's
+    # memory_records row count (deletes are hard deletes).
+    memories_count = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
