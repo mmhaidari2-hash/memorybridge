@@ -21,6 +21,17 @@ from app.request_limits import RequestSizeLimitMiddleware
 from app.validation_errors import register_validation_error_handler
 from routers import admin, auth, billing, key_recovery, memory
 
+# Configure logging at import. Without this, app INFO lines are
+# suppressed until scripts.ensure_schema happens to call basicConfig
+# from the repair thread — which silently swallowed the webhook
+# sweeper's startup line on every boot (found 9 Dec 2026 by checking
+# the live deploy logs). Root stays WARNING so third-party library
+# INFO (httpx, sqlalchemy, ...) stays off; only the app's own
+# "memorybridge" tree logs at INFO. ensure_schema's later basicConfig
+# becomes a no-op (root handlers already exist), so lines stay single.
+logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+logging.getLogger("memorybridge").setLevel(logging.INFO)
+
 logger = logging.getLogger("memorybridge.boot")
 
 # Fail closed on boot if required security configuration is missing.
@@ -31,18 +42,16 @@ WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
 # M5 polish (hard-test round 2, F-R2-5): public page URLs listed in
 # /sitemap.xml — the SPA pages plus the API docs. Kept in one place so
 # the sitemap and its test cannot drift apart.
-# PR-G (frontend + SEO hardening): only real content pages are listed.
-# /quickstart and /dashboard render the landing page scrolled to a
-# section (duplicate content of /), and /signin + /login render the
-# landing page with the sign-in sheet open — empty shells for a
-# crawler, so they stay served by the SPA fallback below but leave
-# the sitemap. /docs stays: it is the real API reference.
 SITEMAP_PAGE_PATHS = (
     "/",
     "/terms",
     "/privacy",
     "/security",
     "/status",
+    "/quickstart",
+    "/dashboard",
+    "/signin",
+    "/login",
     "/verify",
     "/docs",
 )
@@ -62,7 +71,17 @@ def _background_schema_repair() -> None:
 async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
+    # Webhook recovery sweeper: re-runs durable inbox rows stranded in
+    # pending/failed by a restart or a transient handler failure
+    # (app.stripe_billing.sweep_inbox_once). Started here, stopped
+    # cleanly below before the audit drain.
+    from app.stripe_billing import start_inbox_sweeper
+
+    start_inbox_sweeper()
     yield
+    from app.stripe_billing import stop_inbox_sweeper
+
+    stop_inbox_sweeper()
     # --- FIX PR-2 (audit piece, Q2b) ---
     # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
     # to kill the daemon worker mid-write and lose ~180 rows uncounted.
@@ -234,22 +253,14 @@ if WEB_DIST.exists():
 
     @app.get("/robots.txt")
     def robots_txt():
-        # The Sitemap directive must be an absolute URL (a relative
-        # "/sitemap.xml" is ignored by crawlers). PUBLIC_BASE_URL is
-        # already stripped of its trailing slash in app/config.py;
-        # rstrip again here so the join stays correct either way.
-        base = get_settings().public_base_url.rstrip("/")
         return PlainTextResponse(
-            f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n",
+            "User-agent: *\nAllow: /\n\nSitemap: /sitemap.xml\n",
             media_type="text/plain",
         )
 
     @app.get("/sitemap.xml")
     def sitemap_xml(request: Request):
-        # Same base as robots.txt: request.base_url is http:// behind
-        # Railway's TLS-terminating proxy, which would publish http
-        # locs for an https site.
-        base = get_settings().public_base_url.rstrip("/")
+        base = str(request.base_url).rstrip("/")
         urls = "".join(
             f"  <url><loc>{base}{path}</loc></url>\n" for path in SITEMAP_PAGE_PATHS
         )
