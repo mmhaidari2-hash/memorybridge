@@ -1,9 +1,14 @@
 #!/bin/sh
-set -eu
+set -e
 
-echo "memorybridge: schema repair + create_all"
-python scripts/ensure_schema.py
+# Self-migrate at container start: apply the Alembic chain before
+# serving. set -e makes a migration failure fail the container start
+# (Railway's ON_FAILURE restart policy retries; a half-migrated
+# schema must never serve traffic). The lifespan background schema
+# repair in main.py remains as a safety net for drift, not a
+# substitute for migrations.
+echo "memorybridge: alembic upgrade head"
+python -m alembic upgrade head
 
-PORT="${PORT:-8000}"
-echo "memorybridge: starting uvicorn on 0.0.0.0:${PORT}"
-exec uvicorn main:app --host 0.0.0.0 --port "${PORT}"
+echo "memorybridge: starting uvicorn on 0.0.0.0:${PORT:-8000}"
+exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}"

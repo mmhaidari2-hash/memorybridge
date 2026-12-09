@@ -200,6 +200,26 @@ def _repair_table_columns(conn) -> None:
                 "memory_records",
                 "key_version INTEGER NOT NULL DEFAULT 1",
             )
+        if "expires_at" not in cols:
+            # Migration 0016: NULL = never expires, so existing rows
+            # need no backfill.
+            _add_col(conn, "memory_records", "expires_at TIMESTAMP NULL")
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_memory_records_expires_at "
+                    "ON memory_records (expires_at)"
+                )
+            )
+
+    if "audit_events" in tables:
+        cols = _cols(insp, "audit_events")
+        # Migration 0015: NULL hashes mark pre-chain legacy rows;
+        # repair never backfills them (legacy rows are not
+        # retro-chained by design).
+        if "prev_hash" not in cols:
+            _add_col(conn, "audit_events", "prev_hash VARCHAR(64) NULL")
+        if "event_hash" not in cols:
+            _add_col(conn, "audit_events", "event_hash VARCHAR(64) NULL")
 
     if "tenant_subscriptions" in tables:
         cols = _cols(insp, "tenant_subscriptions")
@@ -218,26 +238,6 @@ def _repair_table_columns(conn) -> None:
                 conn,
                 "service_api_keys",
                 "key_hash_version INTEGER NOT NULL DEFAULT 1",
-            )
-
-    if "stripe_webhook_inbox" in tables:
-        cols = _cols(insp, "stripe_webhook_inbox")
-        if "attempts" not in cols:
-            # Retry bookkeeping for the recovery sweeper (migration 0013).
-            _add_col(
-                conn,
-                "stripe_webhook_inbox",
-                "attempts INTEGER NOT NULL DEFAULT 0",
-            )
-        if "last_error" not in cols:
-            _add_col(conn, "stripe_webhook_inbox", "last_error TEXT NULL")
-        if "updated_at" not in cols:
-            _add_col(conn, "stripe_webhook_inbox", "updated_at TIMESTAMP NULL")
-            conn.execute(
-                text(
-                    "UPDATE stripe_webhook_inbox SET updated_at = created_at "
-                    "WHERE updated_at IS NULL"
-                )
             )
 
 

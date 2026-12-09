@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.concurrency import ConcurrencyLimitMiddleware
 from app.database import POOL_TIMEOUT_SECONDS, get_db
+from app.head_support import HeadMiddleware
 from app.http_security import SecurityHeadersMiddleware
 from app.metrics import metrics
 from app.observability import RequestLoggingMiddleware
@@ -58,21 +59,46 @@ def _background_schema_repair() -> None:
         logger.exception("background_schema_repair_failed")
 
 
+# TTL purge cadence (migration 0016): expired memories already read
+# as not-found the moment they expire; the purge only reclaims the
+# rows (and keeps the 0014 memories_count exact), so a 60s tick
+# bounds corpse lifetime without busy-looping the database.
+MEMORY_PURGE_INTERVAL_SECONDS = 60.0
+
+
+def _memory_purge_loop(stop: threading.Event) -> None:
+    """Delete expired memories every interval until ``stop`` is set."""
+    while not stop.wait(MEMORY_PURGE_INTERVAL_SECONDS):
+        try:
+            from app.database import create_session
+            from routers.memory import purge_expired_once
+
+            db = create_session()
+            try:
+                deleted = purge_expired_once(db)
+                if deleted:
+                    logger.info("memory_purge_deleted count=%s", deleted)
+            finally:
+                db.close()
+        except Exception:
+            logger.exception("memory_purge_failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
-    # Webhook recovery sweeper: re-runs durable inbox rows stranded in
-    # pending/failed by a restart or a transient handler failure
-    # (app.stripe_billing.sweep_inbox_once). Started here, stopped
-    # cleanly below before the audit drain.
-    from app.stripe_billing import start_inbox_sweeper
-
-    start_inbox_sweeper()
+    purge_stop = threading.Event()
+    purge_thread = threading.Thread(
+        target=_memory_purge_loop, args=(purge_stop,), name="memory-purge", daemon=True
+    )
+    purge_thread.start()
     yield
-    from app.stripe_billing import stop_inbox_sweeper
-
-    stop_inbox_sweeper()
+    # Stop the purge loop first so no purge transaction races the
+    # audit drain below; the join is bounded (one in-flight batch at
+    # most) and the thread is a daemon backstop regardless.
+    purge_stop.set()
+    purge_thread.join(timeout=5)
     # --- FIX PR-2 (audit piece, Q2b) ---
     # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
     # to kill the daemon worker mid-write and lose ~180 rows uncounted.
@@ -97,6 +123,10 @@ _settings = get_settings()
 # module, so the app object stays the single wiring point.
 register_validation_error_handler(app)
 
+# Innermost (registered first): rewrites HEAD to GET and strips the
+# body, so every outer middleware — security headers included —
+# processes HEAD exactly like the GET it mirrors.
+app.add_middleware(HeadMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(RequestSizeLimitMiddleware)
@@ -105,7 +135,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(_settings.cors_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+    allow_methods=["GET", "HEAD", "POST", "PUT", "OPTIONS"],
     allow_headers=["*"],
 )
 # Q5: registered LAST so it is outermost — a rejected 503 is sent straight

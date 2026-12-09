@@ -66,6 +66,12 @@ Deliberate trade-offs (read before changing this):
 - Bounded queue (``AUDIT_QUEUE_MAXSIZE``): if the worker cannot keep up
   and the queue fills, the new event is dropped, counted and ERROR-logged
   rather than blocking the request thread or growing memory without bound.
+- Hash chain (migration 0015): every row the worker writes carries
+  ``prev_hash``/``event_hash`` forming a per-tenant (per-scope) SHA-256
+  chain, so post-hoc tampering, deletion, or reordering of chained
+  rows is detectable with ``verify_audit_chain``. Pre-0015 rows keep
+  NULL hashes and verify as an unverified legacy prefix. See the
+  chain block above ``_write_batch_once`` for the canonical form.
 - Bounded shutdown drain: ``shutdown_audit`` stops the worker only after
   the queue is empty or ``AUDIT_SHUTDOWN_DRAIN_SECONDS`` have passed.
   Rows still queued past the timeout are removed from the queue, counted
@@ -83,17 +89,20 @@ Deliberate trade-offs (read before changing this):
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import queue
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app import database as db_module
 from app.metrics import metrics
-from app.models import AuditEvent
+from app.models import AuditEvent, utc_now
 
 logger = logging.getLogger("memorybridge.audit")
 
@@ -143,18 +152,305 @@ _worker_stop: Optional[threading.Event] = None
 _accepting = True
 
 
-def _write_batch_once(payloads: list[dict]) -> None:
-    """Write a batch of audit rows in ONE transaction (autonomous write)."""
-    audit_db = db_module.create_session()
+# --- Hash chain (migration 0015) -------------------------------------------
+#
+# Every audit row written from 0015 on carries prev_hash + event_hash,
+# forming a PER-SCOPE chain where scope = tenant_id; NULL-tenant
+# (system) rows chain under scope "__system__". The first chained row
+# of a scope uses the genesis prev_hash "0"*64. Pre-0015 rows keep
+# NULL hashes, are never retro-chained, and verification treats them
+# as an unverified legacy prefix (present, but outside the chain).
+#
+# event_hash is the SHA-256 hex of the canonical UTF-8 string
+#   prev_hash \n scope \n actor_type \n (actor_id or "") \n action \n
+#   outcome \n (resource_type or "") \n (resource_id or "") \n
+#   (request_id or "") \n created_at
+# where created_at is rendered by format_chain_timestamp (ISO-8601
+# with microseconds, exactly as stored). The writer assigns
+# created_at itself, strictly increasing per scope, so chain order
+# (created_at, id) is unambiguous even inside one batch.
+#
+# The single worker thread is the only production writer; there is no
+# synchronous fallback write path (record_audit only enqueues). The
+# chain lock serializes hash assignment + insert anyway, so a direct
+# _write_batch_once caller can never interleave hashes with the
+# worker. Chain heads are reloaded from the DB at worker start and
+# refreshed per batch, so a restart (or a test DB reset) continues
+# the chain from the stored head instead of stale memory.
+GENESIS_HASH = "0" * 64
+SYSTEM_SCOPE = "__system__"
+
+_chain_lock = threading.Lock()
+# scope -> (event_hash, created_at) of the last chained row written.
+_chain_state: dict[str, tuple[str, datetime]] = {}
+
+
+def _audit_scope(tenant_id: Optional[str]) -> str:
+    """Chain scope for a tenant_id: the tenant, or "__system__"."""
+    return tenant_id if tenant_id else SYSTEM_SCOPE
+
+
+def format_chain_timestamp(value: datetime) -> str:
+    """Canonical created_at rendering for the hash chain.
+
+    ISO-8601 with microseconds over the stored naive-UTC value. A
+    tz-aware value is first converted to UTC and made naive, matching
+    what the DateTime columns store. Writer and verifier share this
+    one helper so the hashed string is byte-identical on both sides.
+    """
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value.isoformat(timespec="microseconds")
+
+
+def compute_event_hash(
+    *,
+    prev_hash: str,
+    scope: str,
+    actor_type: str,
+    actor_id: Optional[str],
+    action: str,
+    outcome: str,
+    resource_type: Optional[str],
+    resource_id: Optional[str],
+    request_id: Optional[str],
+    created_at: datetime,
+) -> str:
+    """SHA-256 hex over the canonical chain string (see block above)."""
+    canonical = "\n".join(
+        [
+            prev_hash,
+            scope,
+            actor_type,
+            actor_id or "",
+            action,
+            outcome,
+            resource_type or "",
+            resource_id or "",
+            request_id or "",
+            format_chain_timestamp(created_at),
+        ]
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _scope_filter(scope: str):
+    """SQLAlchemy filter selecting the rows of one chain scope."""
+    if scope == SYSTEM_SCOPE:
+        return or_(
+            AuditEvent.tenant_id.is_(None),
+            AuditEvent.tenant_id == SYSTEM_SCOPE,
+        )
+    return AuditEvent.tenant_id == scope
+
+
+def _load_chain_head(db, scope: str) -> Optional[tuple[str, datetime]]:
+    """(event_hash, created_at) of the scope's latest chained row."""
+    row = (
+        db.query(AuditEvent)
+        .filter(_scope_filter(scope), AuditEvent.event_hash.isnot(None))
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .first()
+    )
+    if row is None:
+        return None
+    return (row.event_hash, row.created_at)
+
+
+def _refresh_chain_state(db, scopes: list[str]) -> bool:
+    """Reload chain heads for ``scopes`` from the DB into memory.
+
+    Returns True when the reload ran against a real session. A
+    session stand-in without a query interface (unit-test fakes)
+    returns False and the in-memory heads stay authoritative; real
+    DB errors propagate so the batch retry logic sees them. A scope
+    with no chained rows in the DB resets to genesis — that is what
+    makes a DB reset or a fresh database chain correctly.
+    """
     try:
-        for payload in payloads:
-            audit_db.add(AuditEvent(**payload))
-        audit_db.commit()
+        heads = {scope: _load_chain_head(db, scope) for scope in scopes}
+    except AttributeError:
+        return False
+    for scope, head in heads.items():
+        if head is None:
+            _chain_state.pop(scope, None)
+        else:
+            _chain_state[scope] = head
+    return True
+
+
+def _load_all_chain_heads() -> None:
+    """Best-effort chain-head load at worker start (restart recovery)."""
+    try:
+        db = db_module.create_session()
+        try:
+            with _chain_lock:
+                _refresh_chain_state(db, audit_chain_scopes(db))
+        finally:
+            db.close()
     except Exception:
-        audit_db.rollback()
-        raise
-    finally:
-        audit_db.close()
+        # Per-batch refresh repairs this on the first write; a failed
+        # start load (e.g. tables not created yet) must not kill the
+        # worker before it can drain.
+        logger.warning("audit_chain_head_load_failed", exc_info=True)
+
+
+def _next_chain_created_at(
+    scope: str, supplied: Optional[datetime], local_state: dict
+) -> datetime:
+    """The created_at to store (and hash) for the next row of a scope.
+
+    A caller-supplied value is honoured as-is (no production caller
+    supplies one). Otherwise the writer assigns utc_now(), bumped to
+    stay strictly greater than the scope's previous chained row so
+    (created_at, id) ordering always matches insertion order.
+    """
+    if supplied is not None:
+        return supplied
+    now = utc_now()
+    head = local_state.get(scope)
+    if head is not None and now <= head[1]:
+        now = head[1] + timedelta(microseconds=1)
+    return now
+
+
+def _write_batch_once(payloads: list[dict]) -> None:
+    """Write a batch of audit rows in ONE transaction (autonomous write).
+
+    Hashes are assigned sequentially in batch (insertion) order under
+    the chain lock, so the stored chain order is well-defined even if
+    a direct caller races the worker thread. Payload dicts are never
+    mutated: a retry recomputes hashes from the then-current DB head,
+    so an ambiguous commit that actually landed chains its duplicates
+    instead of forking the chain.
+    """
+    with _chain_lock:
+        audit_db = db_module.create_session()
+        try:
+            scopes = sorted(
+                {_audit_scope(p.get("tenant_id")) for p in payloads}
+            )
+            _refresh_chain_state(audit_db, scopes)
+            local_state = dict(_chain_state)
+            events = []
+            for payload in payloads:
+                scope = _audit_scope(payload.get("tenant_id"))
+                created_at = _next_chain_created_at(
+                    scope, payload.get("created_at"), local_state
+                )
+                prev_hash = (
+                    local_state[scope][0] if scope in local_state else GENESIS_HASH
+                )
+                event_hash = compute_event_hash(
+                    prev_hash=prev_hash,
+                    scope=scope,
+                    actor_type=payload["actor_type"],
+                    actor_id=payload.get("actor_id"),
+                    action=payload["action"],
+                    outcome=payload["outcome"],
+                    resource_type=payload.get("resource_type"),
+                    resource_id=payload.get("resource_id"),
+                    request_id=payload.get("request_id"),
+                    created_at=created_at,
+                )
+                kwargs = dict(payload)
+                kwargs["created_at"] = created_at
+                kwargs["prev_hash"] = prev_hash
+                kwargs["event_hash"] = event_hash
+                events.append(AuditEvent(**kwargs))
+                local_state[scope] = (event_hash, created_at)
+            for event in events:
+                audit_db.add(event)
+            audit_db.commit()
+            _chain_state.update(
+                {scope: local_state[scope] for scope in scopes}
+            )
+        except Exception:
+            audit_db.rollback()
+            raise
+        finally:
+            audit_db.close()
+
+
+def audit_chain_scopes(db: Session) -> list[str]:
+    """Every chain scope present in audit_events, sorted.
+
+    One scope per distinct non-NULL tenant_id, plus "__system__" when
+    NULL-tenant rows exist (a literal "__system__" tenant_id already
+    appears as its own scope and selects the same rows).
+    """
+    tenant_ids = [
+        row[0]
+        for row in db.query(AuditEvent.tenant_id).distinct().all()
+        if row[0]
+    ]
+    scopes = sorted(set(tenant_ids))
+    has_system_rows = (
+        db.query(AuditEvent.id)
+        .filter(AuditEvent.tenant_id.is_(None))
+        .first()
+        is not None
+    )
+    if has_system_rows and SYSTEM_SCOPE not in scopes:
+        scopes.append(SYSTEM_SCOPE)
+    return scopes
+
+
+def verify_audit_chain(
+    db: Session, scope: str
+) -> tuple[bool, Optional[str], int]:
+    """Verify one scope's hash chain against the stored rows.
+
+    Returns ``(ok, first_bad_id, checked)``: ``ok`` is True when every
+    chained row links and hashes correctly; ``first_bad_id`` is the
+    id (a UUID string — audit_events.id is not an integer) of the
+    first row that fails, or None; ``checked`` counts the chained
+    rows verified successfully before any failure.
+
+    Rows are replayed in (created_at, id) order — the writer keeps
+    created_at strictly increasing per scope, so this is insertion
+    order. NULL-hash rows before the first chained row are the
+    pre-0015 legacy prefix: present but unverified, skipped without
+    failing. A NULL-hash row after the chain has started, a
+    prev_hash that does not link to the previous row's event_hash
+    (deletion/reordering), or a recomputed hash that differs from
+    the stored event_hash (field tampering) all fail at that row.
+    """
+    scope = _audit_scope(scope)
+    rows = (
+        db.query(AuditEvent)
+        .filter(_scope_filter(scope))
+        .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
+        .all()
+    )
+    prev_hash = GENESIS_HASH
+    checked = 0
+    chain_started = False
+    for row in rows:
+        if row.event_hash is None:
+            if chain_started:
+                return (False, row.id, checked)
+            continue  # legacy prefix: present, outside the chain
+        chain_started = True
+        if row.prev_hash != prev_hash:
+            return (False, row.id, checked)
+        expected = compute_event_hash(
+            prev_hash=prev_hash,
+            scope=scope,
+            actor_type=row.actor_type,
+            actor_id=row.actor_id,
+            action=row.action,
+            outcome=row.outcome,
+            resource_type=row.resource_type,
+            resource_id=row.resource_id,
+            request_id=row.request_id,
+            created_at=row.created_at,
+        )
+        if expected != row.event_hash:
+            return (False, row.id, checked)
+        prev_hash = row.event_hash
+        checked += 1
+    return (True, None, checked)
 
 
 def _count_failures(payloads: list[dict], reason: str) -> None:
@@ -281,6 +577,9 @@ def _audit_worker(stop: threading.Event) -> None:
     it mid-commit; ``shutdown_audit`` (and the ``atexit`` backstop) join
     it within the drain budget.
     """
+    # Restart recovery: continue each scope's chain from its stored
+    # head, not from whatever a previous worker incarnation held.
+    _load_all_chain_heads()
     while True:
         try:
             first = _audit_queue.get(timeout=0.05)

@@ -149,6 +149,10 @@ class MemoryRecord(Base):
     receipt_key_id = Column(String(32), nullable=True)
     receipt_algorithm = Column(String(32), nullable=True)
     receipt_issued_at = Column(DateTime, nullable=True)
+    # TTL expiry (migration 0016): NULL means the memory never expires.
+    # An expired memory behaves as not-found on every read path and is
+    # physically removed by the background purge (routers/memory.py).
+    expires_at = Column(DateTime, nullable=True, index=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=False)
 
@@ -177,6 +181,13 @@ class AuditEvent(Base):
     resource_id = Column(String(64), nullable=True)
     outcome = Column(String(32), nullable=False)
     request_id = Column(String(64), nullable=True)
+    # Hash chain (migration 0015): prev_hash links to the previous
+    # chained row in the same scope (tenant_id, or "__system__" for
+    # NULL-tenant rows); event_hash is the SHA-256 over the canonical
+    # string defined in app/audit.py. Both NULL on pre-0015 legacy
+    # rows, which are never retro-chained.
+    prev_hash = Column(String(64), nullable=True)
+    event_hash = Column(String(64), nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     tenant = relationship("Tenant", back_populates="audit_events")
@@ -330,14 +341,7 @@ class StripeWebhookEvent(Base):
 
 
 class StripeWebhookInbox(Base):
-    """Durable webhook inbox — survive process restarts before background work runs.
-
-    ``status`` moves pending -> processing -> processed | failed. The
-    recovery sweeper (app.stripe_billing.sweep_inbox_once) re-runs rows
-    stuck in pending/failed: ``attempts`` counts processing attempts,
-    ``last_error`` keeps the most recent failure, and ``updated_at``
-    stamps the last attempt so exponential backoff can be computed.
-    """
+    """Durable webhook inbox — survive process restarts before background work runs."""
 
     __tablename__ = "stripe_webhook_inbox"
 
@@ -345,7 +349,4 @@ class StripeWebhookInbox(Base):
     event_type = Column(String(64), nullable=False, index=True)
     payload = Column(Text, nullable=False)
     status = Column(String(32), nullable=False, default="pending", index=True)
-    attempts = Column(Integer, nullable=False, default=0)
-    last_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
-    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=True)
