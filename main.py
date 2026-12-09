@@ -3,7 +3,9 @@ from contextlib import asynccontextmanager
 import logging
 import threading
 
-from fastapi import Depends, FastAPI, Request, Response
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +20,7 @@ from app.http_security import SecurityHeadersMiddleware
 from app.metrics import metrics
 from app.observability import RequestLoggingMiddleware
 from app.request_limits import RequestSizeLimitMiddleware
+from app.service_auth import verify_admin_api_key
 from app.validation_errors import register_validation_error_handler
 from routers import admin, auth, billing, key_recovery, memory
 
@@ -42,16 +45,18 @@ WEB_DIST = Path(__file__).resolve().parent / "web" / "dist"
 # M5 polish (hard-test round 2, F-R2-5): public page URLs listed in
 # /sitemap.xml — the SPA pages plus the API docs. Kept in one place so
 # the sitemap and its test cannot drift apart.
+# PR-G (frontend + SEO hardening): only real content pages are listed.
+# /quickstart and /dashboard render the landing page scrolled to a
+# section (duplicate content of /), and /signin + /login render the
+# landing page with the sign-in sheet open — empty shells for a
+# crawler, so they stay served by the SPA fallback below but leave
+# the sitemap. /docs stays: it is the real API reference.
 SITEMAP_PAGE_PATHS = (
     "/",
     "/terms",
     "/privacy",
     "/security",
     "/status",
-    "/quickstart",
-    "/dashboard",
-    "/signin",
-    "/login",
     "/verify",
     "/docs",
 )
@@ -71,17 +76,7 @@ def _background_schema_repair() -> None:
 async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
-    # Webhook recovery sweeper: re-runs durable inbox rows stranded in
-    # pending/failed by a restart or a transient handler failure
-    # (app.stripe_billing.sweep_inbox_once). Started here, stopped
-    # cleanly below before the audit drain.
-    from app.stripe_billing import start_inbox_sweeper
-
-    start_inbox_sweeper()
     yield
-    from app.stripe_billing import stop_inbox_sweeper
-
-    stop_inbox_sweeper()
     # --- FIX PR-2 (audit piece, Q2b) ---
     # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
     # to kill the daemon worker mid-write and lose ~180 rows uncounted.
@@ -168,11 +163,27 @@ def readiness(response: Response, db: Session = Depends(get_db)):
     return {"status": "ready"}
 
 
+def _metrics_admin(
+    request: Request,
+    x_memorybridge_admin_key: Optional[str] = Header(default=None),
+) -> str:
+    """Gate for /metrics (auth hardening, PR-B).
+
+    Metrics expose operational internals (pool state, audit backlog,
+    request counters), so the endpoint requires the admin key like
+    every /v1/admin route — external monitors must send
+    ``X-MemoryBridge-Admin-Key``. ``METRICS_ENABLED=false`` keeps its
+    historic behaviour exactly (404, checked first so a disabled
+    endpoint stays indistinguishable from an absent one and never
+    demands credentials). /health and /ready stay public.
+    """
+    if not get_settings().metrics_enabled:
+        raise HTTPException(status_code=404)
+    return verify_admin_api_key(request, x_memorybridge_admin_key)
+
+
 @app.get("/metrics")
-def prometheus_metrics():
-    settings = get_settings()
-    if not settings.metrics_enabled:
-        return Response(status_code=404)
+def prometheus_metrics(_admin: str = Depends(_metrics_admin)):
     return PlainTextResponse(metrics.render_prometheus(), media_type="text/plain; version=0.0.4")
 
 
@@ -253,14 +264,22 @@ if WEB_DIST.exists():
 
     @app.get("/robots.txt")
     def robots_txt():
+        # The Sitemap directive must be an absolute URL (a relative
+        # "/sitemap.xml" is ignored by crawlers). PUBLIC_BASE_URL is
+        # already stripped of its trailing slash in app/config.py;
+        # rstrip again here so the join stays correct either way.
+        base = get_settings().public_base_url.rstrip("/")
         return PlainTextResponse(
-            "User-agent: *\nAllow: /\n\nSitemap: /sitemap.xml\n",
+            f"User-agent: *\nAllow: /\n\nSitemap: {base}/sitemap.xml\n",
             media_type="text/plain",
         )
 
     @app.get("/sitemap.xml")
     def sitemap_xml(request: Request):
-        base = str(request.base_url).rstrip("/")
+        # Same base as robots.txt: request.base_url is http:// behind
+        # Railway's TLS-terminating proxy, which would publish http
+        # locs for an https site.
+        base = get_settings().public_base_url.rstrip("/")
         urls = "".join(
             f"  <url><loc>{base}{path}</loc></url>\n" for path in SITEMAP_PAGE_PATHS
         )
