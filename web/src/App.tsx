@@ -1494,6 +1494,7 @@ function InfoSection({ title, children }: { title: string; children: ReactNode }
    status; the legal pages are short drafts pending legal review — no invented
    guarantees, no certifications, no uptime percentage. */
 function InfoPage({ page }: { page: InfoPageId }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const titles: Record<InfoPageId, { kicker: string; title: string; draft: boolean }> = {
     terms: { kicker: "Legal", title: "Terms of Service", draft: true },
     privacy: { kicker: "Legal", title: "Privacy Policy", draft: true },
@@ -1517,7 +1518,10 @@ function InfoPage({ page }: { page: InfoPageId }) {
             links use "/" for the same reason — "#/" left a pathname
             info page (e.g. /terms) on itself, because the pathname
             still resolved to the same page. */}
-        <nav className="nav-links" aria-label="Main">
+        <nav
+          className={`nav-links${menuOpen ? " is-open" : ""}`}
+          aria-label="Main"
+        >
           <a href="/#features">Features</a>
           <a href="/#pricing">Pricing</a>
           <a href="/#docs">Docs</a>
@@ -1526,6 +1530,18 @@ function InfoPage({ page }: { page: InfoPageId }) {
           <a className="btn btn-glow btn-sm" href="/">
             Home
           </a>
+          {/* Below 960px .nav-links is display:none unless .is-open;
+              without this button the info-page links were unreachable
+              on mobile (found in the 8 Dec live check). */}
+          <button
+            type="button"
+            className="nav-menu-btn"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            ☰
+          </button>
         </div>
       </header>
       </div>

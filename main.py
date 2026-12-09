@@ -62,17 +62,7 @@ def _background_schema_repair() -> None:
 async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
-    # Webhook recovery sweeper: re-runs durable inbox rows stranded in
-    # pending/failed by a restart or a transient handler failure
-    # (app.stripe_billing.sweep_inbox_once). Started here, stopped
-    # cleanly below before the audit drain.
-    from app.stripe_billing import start_inbox_sweeper
-
-    start_inbox_sweeper()
     yield
-    from app.stripe_billing import stop_inbox_sweeper
-
-    stop_inbox_sweeper()
     # --- FIX PR-2 (audit piece, Q2b) ---
     # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
     # to kill the daemon worker mid-write and lose ~180 rows uncounted.
@@ -256,7 +246,10 @@ if WEB_DIST.exists():
 
     @app.get("/sitemap.xml")
     def sitemap_xml(request: Request):
-        base = str(request.base_url).rstrip("/")
+        # Same base as robots.txt: request.base_url is http:// behind
+        # Railway's TLS-terminating proxy, which would publish http
+        # locs for an https site.
+        base = get_settings().public_base_url.rstrip("/")
         urls = "".join(
             f"  <url><loc>{base}{path}</loc></url>\n" for path in SITEMAP_PAGE_PATHS
         )
