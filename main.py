@@ -24,6 +24,17 @@ from app.service_auth import verify_admin_api_key
 from app.validation_errors import register_validation_error_handler
 from routers import admin, auth, billing, key_recovery, memory
 
+# Configure logging at import. Without this, app INFO lines are
+# suppressed until scripts.ensure_schema happens to call basicConfig
+# from the repair thread — which silently swallowed the webhook
+# sweeper's startup line on every boot (found 9 Dec 2026 by checking
+# the live deploy logs). Root stays WARNING so third-party library
+# INFO (httpx, sqlalchemy, ...) stays off; only the app's own
+# "memorybridge" tree logs at INFO. ensure_schema's later basicConfig
+# becomes a no-op (root handlers already exist), so lines stay single.
+logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+logging.getLogger("memorybridge").setLevel(logging.INFO)
+
 logger = logging.getLogger("memorybridge.boot")
 
 # Fail closed on boot if required security configuration is missing.
