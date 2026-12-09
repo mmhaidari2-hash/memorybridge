@@ -19,7 +19,7 @@ import time
 
 import app.concurrency as concurrency_module
 from app.concurrency import MAX_IN_FLIGHT_REQUESTS
-from tests.conftest import api_client, client  # noqa: F401  (fixture)
+from tests.conftest import ADMIN_HEADERS, api_client, client  # noqa: F401  (fixture)
 
 
 def test_guard_bound_is_60():
@@ -53,7 +53,8 @@ def test_guard_rejects_fast_when_full(api_client, monkeypatch):
 def test_guard_rejection_is_counted(api_client, monkeypatch):
     monkeypatch.setattr(concurrency_module, "_semaphore", asyncio.Semaphore(0))
     client.post("/v1/memory/recall", json={"user_token": "x", "session_token": "y"})
-    resp = client.get("/metrics")
+    # PR-B: /metrics requires the admin key; it still bypasses the guard.
+    resp = client.get("/metrics", headers=ADMIN_HEADERS)
     assert resp.status_code == 200
     assert "memorybridge_concurrency_rejected_total" in resp.text
 
@@ -63,7 +64,8 @@ def test_health_ready_metrics_bypass_full_guard(api_client, monkeypatch):
     monkeypatch.setattr(concurrency_module, "_semaphore", asyncio.Semaphore(0))
     assert client.get("/health").status_code == 200
     assert client.get("/ready").status_code == 200
-    assert client.get("/metrics").status_code == 200
+    # PR-B: /metrics bypasses the guard but requires the admin key.
+    assert client.get("/metrics", headers=ADMIN_HEADERS).status_code == 200
     # ... while a real API request is still rejected.
     assert client.get("/api").status_code == 503
 

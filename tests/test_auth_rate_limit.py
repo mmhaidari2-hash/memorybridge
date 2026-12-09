@@ -24,15 +24,32 @@ os.environ.setdefault("TOKEN_HASH_PEPPER", base64.b64encode(b"p" * 32).decode("a
 
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
 import app.service_auth as service_auth
 from app.auth_rate_limit import AuthFailureLimiter, client_ip
 from app.config import clear_settings_cache, get_settings
 from app.rate_limit import RateLimitConfig
+from main import app
 from tests.conftest import ADMIN_HEADERS, SERVICE_HEADERS
 
 BAD_KEY = "mbs_wrong_key_aaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 OTHER_IP = "203.0.113.7"
+# PR-B: forwarding headers are honoured only from a trusted direct
+# peer. TestClient reports no peer, so XFF tests run through a
+# wrapper that presents a private (default-trusted) proxy peer —
+# the same shape as Railway's edge in production.
+TRUSTED_PEER = "10.0.0.5"
+
+
+def _client_with_peer(peer_host):
+    async def _with_peer(scope, receive, send):
+        if scope["type"] == "http":
+            scope = dict(scope)
+            scope["client"] = (peer_host, 54321)
+        await app(scope, receive, send)
+
+    return TestClient(_with_peer)
 
 
 @pytest.fixture()
@@ -71,17 +88,23 @@ def test_120_bad_keys_then_429s(api_client, small_auth_bucket):
 
 
 def test_legitimate_key_unaffected_from_other_ip(api_client, small_auth_bucket):
-    """A legitimate key from a different IP still gets 200 right after a burst."""
+    """A legitimate key from a different IP still gets 200 right after a burst.
+
+    PR-B: the "other IP" arrives via X-Forwarded-For from a trusted
+    proxy peer (see _client_with_peer); from an untrusted peer the
+    header would be ignored (covered in test_auth_hardening.py).
+    """
+    proxied = _client_with_peer(TRUSTED_PEER)
     for _ in range(10):
-        resp = api_client.get("/v1/billing/status", headers=_bad_key_headers())
+        resp = proxied.get("/v1/billing/status", headers=_bad_key_headers())
         assert resp.status_code in (401, 429)
     # Blocked IP is now 429-only for auth...
     assert (
-        api_client.get("/v1/billing/status", headers=_bad_key_headers()).status_code
+        proxied.get("/v1/billing/status", headers=_bad_key_headers()).status_code
         == 429
     )
     # ...but the same legitimate key from another IP is unaffected.
-    resp = api_client.get(
+    resp = proxied.get(
         "/v1/billing/status",
         headers={**SERVICE_HEADERS, "X-Forwarded-For": OTHER_IP},
     )
@@ -152,37 +175,54 @@ def test_missing_key_counts_toward_bucket(api_client, small_auth_bucket):
     assert api_client.get("/v1/billing/status").status_code == 429
 
 
-def test_bucket_keyed_on_leftmost_forwarded_for(api_client, small_auth_bucket):
-    """Leftmost X-Forwarded-For entry is the bucket key (Railway's edge
-    writes the real client IP there). A different leftmost IP gets a
-    fresh bucket; extra hops appended after it do not move the bucket."""
+def test_bucket_keyed_on_first_untrusted_forwarded_hop(api_client, small_auth_bucket):
+    """PR-B semantics (replaces leftmost-XFF trust): from a trusted
+    proxy peer, the bucket key is the first UNTRUSTED hop walking
+    X-Forwarded-For right-to-left. Trusted hops are skipped; entries
+    left of the first untrusted hop are client-supplied and ignored,
+    so a spoofed leftmost entry cannot move the bucket. (The old
+    leftmost rule bucketed "198.51.100.9, 203.0.113.99" on
+    198.51.100.9; the rightmost untrusted hop 203.0.113.99 is the
+    client the trusted chain actually saw, so it now gets its own
+    bucket — strictly stronger against spoofing.)"""
+    proxied = _client_with_peer(TRUSTED_PEER)
     headers_a = {**_bad_key_headers(), "X-Forwarded-For": "198.51.100.9, 10.0.0.1"}
     for _ in range(5):
-        assert api_client.get("/v1/billing/status", headers=headers_a).status_code == 401
-    assert api_client.get("/v1/billing/status", headers=headers_a).status_code == 429
+        assert proxied.get("/v1/billing/status", headers=headers_a).status_code == 401
+    assert proxied.get("/v1/billing/status", headers=headers_a).status_code == 429
 
     headers_b = {**_bad_key_headers(), "X-Forwarded-For": "198.51.100.10, 10.0.0.1"}
-    assert api_client.get("/v1/billing/status", headers=headers_b).status_code == 401
+    assert proxied.get("/v1/billing/status", headers=headers_b).status_code == 401
 
+    # Rightmost untrusted hop is a different client: fresh bucket.
     headers_a2 = {**_bad_key_headers(), "X-Forwarded-For": "198.51.100.9, 203.0.113.99"}
-    assert api_client.get("/v1/billing/status", headers=headers_a2).status_code == 429
+    assert proxied.get("/v1/billing/status", headers=headers_a2).status_code == 401
+
+    # A spoofed entry left of the real client does not move the bucket.
+    headers_spoof = {
+        **_bad_key_headers(),
+        "X-Forwarded-For": "203.0.113.66, 198.51.100.9, 10.0.0.1",
+    }
+    assert proxied.get("/v1/billing/status", headers=headers_spoof).status_code == 429
 
 
 def test_admin_failed_auth_rate_limited(api_client, small_auth_bucket):
     """The admin dependency gets the same pre-lookup bucket; a valid
-    admin key from another IP is unaffected."""
+    admin key from another IP is unaffected. PR-B: the other IP
+    arrives via a trusted proxy peer (see _client_with_peer)."""
+    proxied = _client_with_peer(TRUSTED_PEER)
     wrong = {"X-MemoryBridge-Admin-Key": "mba_wrong_admin_key_aaaaaaaaaaaaaaaaaaaa"}
     payload = {"name": "S3 Test", "slug": "s3-admin-test"}
     for _ in range(5):
         assert (
-            api_client.post("/v1/admin/tenants", json=payload, headers=wrong).status_code
+            proxied.post("/v1/admin/tenants", json=payload, headers=wrong).status_code
             == 401
         )
     assert (
-        api_client.post("/v1/admin/tenants", json=payload, headers=wrong).status_code
+        proxied.post("/v1/admin/tenants", json=payload, headers=wrong).status_code
         == 429
     )
-    resp = api_client.post(
+    resp = proxied.post(
         "/v1/admin/tenants",
         json={"name": "S3 Admin OK", "slug": "s3-admin-ok"},
         headers={**ADMIN_HEADERS, "X-Forwarded-For": OTHER_IP},
@@ -205,9 +245,11 @@ def test_bucket_empties_after_window(monkeypatch):
     limiter.check("1.2.3.4")  # no raise: window expired
 
 
-def test_client_ip_prefers_leftmost_forwarded_for():
-    """client_ip() unit checks: leftmost XFF wins; X-Real-IP is the
-    fallback; direct peer is the last resort."""
+def test_client_ip_trusted_peer_forwarded_chain():
+    """client_ip() unit checks (PR-B): from a trusted peer the first
+    untrusted XFF hop wins; X-Real-IP is the fallback; direct peer
+    is the last resort. The full spoof/trust matrix lives in
+    test_auth_hardening.py."""
 
     class _Req:
         def __init__(self, headers, host):
@@ -221,6 +263,11 @@ def test_client_ip_prefers_leftmost_forwarded_for():
     assert client_ip(_Req({"x-real-ip": "198.51.100.10"}, "10.0.0.5")) == "198.51.100.10"
     assert client_ip(_Req({}, "10.0.0.5")) == "10.0.0.5"
     assert client_ip(_Req({}, None)) == "unknown"
+    # Spoofed headers from an untrusted public peer are ignored.
+    assert (
+        client_ip(_Req({"x-forwarded-for": "198.51.100.9"}, "203.0.113.1"))
+        == "203.0.113.1"
+    )
 
 
 def test_default_config_is_20_per_minute(monkeypatch):

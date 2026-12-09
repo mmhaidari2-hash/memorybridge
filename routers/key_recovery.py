@@ -11,6 +11,11 @@ that opens a request carries the cancel copy.
 
 Memories are untouched by this router by construction: no memory
 writes anywhere in this file.
+
+Throttling (PR-B): prove/cancel/complete check the IP-level
+failed-auth bucket + general rate limiter before processing and
+record credential/state failures into the bucket, in addition to
+the per-request 5-wrong/15-min prove lock.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.audit import record_audit
-from app.auth_rate_limit import client_ip
+from app.auth_rate_limit import auth_fail_limiter, client_ip
 from app.config import (
     CURRENT_API_KEY_HASH_VERSION,
     api_key_prefix,
@@ -150,6 +155,23 @@ def _locked_error(req: KeyRecoveryRequest) -> HTTPException:
             "attempts_remaining": 0,
         },
     )
+
+
+def _throttle_recovery_attempt(request: Request, action: str) -> str:
+    """IP-level throttling for prove/cancel/complete (PR-B).
+
+    Checked BEFORE any DB lookup or code verification, mirroring the
+    S3 order in ``verify_service_api_key``: the failed-auth bucket
+    (peek-only, 429 when full) plus the general per-IP rate limiter.
+    The per-request 5-wrong/15-min lock stays as-is; this bucket adds
+    IP-level throttling across requests, so rotating request ids or
+    tenants does not reset the attacker's allowance. Returns the
+    client IP for failure recording.
+    """
+    ip = client_ip(request)
+    auth_fail_limiter.check(ip)
+    rate_limiter.check(f"key-recovery-{action}:{ip}")
+    return ip
 
 
 def _unused_codes(db: Session, api_key_id: str) -> list[RecoveryCode]:
@@ -289,14 +311,19 @@ def start_recovery(
 def prove_recovery_code(
     request_id: str,
     payload: RecoveryProveRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """Prove a recovery code, starting the 24-hour delay on success.
 
     Wrong codes count toward a 5-attempt lockout: the 5th wrong
     attempt locks the request for 15 minutes and returns 429 at
-    once; attempts while locked return 429 without counting.
+    once; attempts while locked return 429 without counting toward
+    the per-request lock. Wrong-code and locked attempts also record
+    into the IP-level failed-auth bucket (PR-B), checked before any
+    processing here.
     """
+    ip = _throttle_recovery_attempt(request, "prove")
     req = _get_request_or_404(db, request_id)
     if req.status != "awaiting_code":
         raise HTTPException(
@@ -304,6 +331,10 @@ def prove_recovery_code(
         )
     now = utc_now()
     if req.locked_until is not None and req.locked_until > now:
+        # Hammering a locked request still feeds the IP bucket, so
+        # the IP-level 429 takes over once the bucket fills; the
+        # per-request lock response itself is unchanged until then.
+        auth_fail_limiter.record(ip)
         raise _locked_error(req)
     if req.locked_until is not None and req.locked_until <= now:
         # The lock has expired: the owner gets a fresh set of
@@ -313,6 +344,7 @@ def prove_recovery_code(
 
     matched = _find_matching_code(db, req.api_key_id, payload.code)
     if matched is None:
+        auth_fail_limiter.record(ip)
         req.failed_attempts += 1
         db.commit()
         _audit(db, req, action="key_recovery.prove_failed", outcome="failure")
@@ -380,8 +412,11 @@ def cancel_recovery(
     code path is not tried after it. Neither authenticating is a
     401. The header is read manually here (not via
     ``Depends(verify_service_api_key)``) so the body-code path can
-    run at all.
+    run at all. Failed credentials record into the IP-level
+    failed-auth bucket (PR-B), checked before processing; the 401
+    contract is unchanged while under the bucket limit.
     """
+    ip = _throttle_recovery_attempt(request, "cancel")
     req = _get_request_or_404(db, request_id)
     if req.status not in _NON_TERMINAL_STATUSES:
         raise HTTPException(
@@ -391,6 +426,7 @@ def cancel_recovery(
     presented_key = request.headers.get("x-memorybridge-key")
     if presented_key:
         if not _verify_old_api_key(db, req.tenant_id, presented_key):
+            auth_fail_limiter.record(ip)
             raise HTTPException(
                 status_code=401, detail={"error": "invalid_credentials"}
             )
@@ -399,6 +435,7 @@ def cancel_recovery(
         if payload.code:
             matched = _find_matching_code(db, req.api_key_id, payload.code)
         if matched is None:
+            auth_fail_limiter.record(ip)
             raise HTTPException(
                 status_code=401, detail={"error": "invalid_credentials"}
             )
@@ -419,6 +456,7 @@ def cancel_recovery(
 )
 def complete_recovery(
     request_id: str,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """Finish a recovery after the 24-hour delay: revoke the old key,
@@ -426,15 +464,22 @@ def complete_recovery(
 
     The new API key and recovery codes are returned ONCE, in this
     response only. Memories are untouched — no memory writes happen
-    here.
+    here. IP-level throttling (PR-B) is checked before processing;
+    state/timing rejections (409) record into the failed-auth bucket
+    as failed key-issuance attempts, so probing ``complete`` early
+    or replaying it after completion is throttled per IP. The 409
+    contracts are unchanged while under the bucket limit.
     """
+    ip = _throttle_recovery_attempt(request, "complete")
     req = _get_request_or_404(db, request_id)
     if req.status != "pending_delay":
+        auth_fail_limiter.record(ip)
         raise HTTPException(
             status_code=409, detail={"error": "recovery_wrong_state"}
         )
     now = utc_now()
     if req.available_at is None or now < req.available_at:
+        auth_fail_limiter.record(ip)
         raise HTTPException(
             status_code=409,
             detail={

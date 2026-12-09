@@ -35,7 +35,7 @@ from app.validation_errors import (
     redact_validation_errors,
     register_validation_error_handler,
 )
-from tests.conftest import SERVICE_API_KEY, SERVICE_HEADERS, api_client, client  # noqa: F401
+from tests.conftest import ADMIN_HEADERS, SERVICE_API_KEY, SERVICE_HEADERS, api_client, client  # noqa: F401
 
 USER_TOKEN = "polish-lows-user-token-abcdef123456"
 
@@ -90,7 +90,8 @@ def test_audit_failure_counter_present_at_zero_on_fresh_registry():
 
 def test_audit_failure_counter_present_at_zero_in_metrics_endpoint(api_client):
     metrics.reset()
-    resp = client.get("/metrics")
+    # PR-B: /metrics requires the admin key; exposition unchanged.
+    resp = client.get("/metrics", headers=ADMIN_HEADERS)
     assert resp.status_code == 200
     assert "memorybridge_audit_write_failures_total 0.0" in resp.text
 

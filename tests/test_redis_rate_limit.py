@@ -292,7 +292,8 @@ def test_build_rate_limiter_bad_redis_url_falls_back_to_memory(
 
     assert isinstance(limiter, InMemoryRateLimiter)
     assert "redis_rate_limiter_unavailable_falling_back_to_memory" in caplog.text
-    assert bad_url in caplog.text
+    # The URL must never reach the log: Redis URLs can embed credentials.
+    assert bad_url not in caplog.text
     limiter.check("still-works")  # the fallback limiter actually limits
 
 

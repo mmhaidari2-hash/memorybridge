@@ -412,7 +412,8 @@ def test_metrics_exposes_audit_queue_depth_gauge(api_client):
     """A backlog must be visible in /metrics, not only in the logs."""
     _bind_conftest_db()
     audit_module.flush_audit(timeout=5)
-    response = client.get("/metrics")
+    # PR-B: /metrics requires the admin key; gauge unchanged.
+    response = client.get("/metrics", headers=ADMIN_HEADERS)
     assert response.status_code == 200
     assert "memorybridge_audit_queue_depth 0" in response.text
 

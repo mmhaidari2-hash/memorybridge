@@ -24,7 +24,7 @@ import scripts.ensure_schema as ensure_schema_module
 from app.config import clear_settings_cache
 from app.database import get_db
 from main import app
-from tests.conftest import api_client, client, override_get_db  # noqa: F401
+from tests.conftest import ADMIN_HEADERS, api_client, client, override_get_db  # noqa: F401
 
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
@@ -118,7 +118,9 @@ def test_metrics_disabled_returns_404(api_client, monkeypatch):  # noqa: F811
 
 
 def test_metrics_enabled_by_default(api_client):  # noqa: F811
-    response = client.get("/metrics")
+    # PR-B: enabled /metrics requires the admin key (disabled still
+    # 404s above without one); the exposition itself is unchanged.
+    response = client.get("/metrics", headers=ADMIN_HEADERS)
     assert response.status_code == 200
     assert "memorybridge_audit_write_failures_total" in response.text
 

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import record_audit
 from app.auth_context import AuthContext
+from app.auth_rate_limit import client_ip
 from app.billing import (
     ensure_plans,
     ensure_subscription,
@@ -116,8 +117,10 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
     never holds a pooled connection. Tenant/subscription/API key commit atomically.
     """
     try:
-        client_host = request.client.host if request.client else "unknown"
-        rate_limiter.check(f"signup:{client_host}")
+        # Bucket on the real client IP (trusted-proxy aware), not the
+        # direct peer: behind Railway's edge every signup otherwise
+        # shared the proxy's single bucket.
+        rate_limiter.check(f"signup:{client_ip(request)}")
 
         if payload.slug in RESERVED_SLUGS:
             raise HTTPException(status_code=400, detail="Slug is reserved")

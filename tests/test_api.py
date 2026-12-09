@@ -376,7 +376,8 @@ def test_admin_routes_require_admin_key():
 def test_metrics_endpoint_exposes_counters():
     reset_database()
     client.post("/v1/auth/token", json={}, headers=SERVICE_HEADERS)
-    response = client.get("/metrics")
+    # PR-B: /metrics requires the admin key; counters unchanged.
+    response = client.get("/metrics", headers=ADMIN_HEADERS)
     assert response.status_code == 200
     assert "memorybridge_requests_total" in response.text
 

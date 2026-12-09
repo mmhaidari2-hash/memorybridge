@@ -6,11 +6,15 @@ import base64
 import binascii
 import hashlib
 import hmac
+import ipaddress
 import os
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Dict, FrozenSet, Tuple
+from typing import Dict, FrozenSet, Tuple, Union
 from urllib.parse import urlparse
+
+# A parsed TRUSTED_PROXY_CIDRS entry (IPv4 or IPv6 network).
+IPNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
 
 
 # Stored key_versions >= HKDF_OFFSET are per-tenant HKDF DEKs derived
@@ -99,6 +103,12 @@ class Settings:
     billing_cancel_url: str | None
     redis_url: str | None
     cors_origins: Tuple[str, ...]
+    # Auth hardening: direct peers inside these networks may speak for
+    # the real client via X-Forwarded-For / X-Real-IP (see
+    # app.auth_rate_limit.client_ip). Parsed networks, never raw
+    # strings, so a malformed entry fails boot instead of silently
+    # trusting (or distrusting) the wrong hops at request time.
+    trusted_proxy_cidrs: Tuple[IPNetwork, ...]
 
 
 def _require(name: str) -> str:
@@ -408,6 +418,62 @@ def _parse_cors_origins(public_base_url: str) -> Tuple[str, ...]:
     return tuple(dict.fromkeys(defaults))
 
 
+# Default trusted proxies when TRUSTED_PROXY_CIDRS is unset/blank:
+# private + loopback ranges only. Railway's edge proxy reaches the
+# app from a private address, so the default trusts it, while a
+# public direct peer (the app exposed without a proxy, or a client
+# bypassing the edge) is NOT trusted and cannot spoof its bucket IP
+# with forged forwarding headers. Operators fronting the app with a
+# public-IP proxy/CDN must list that proxy explicitly.
+_DEFAULT_TRUSTED_PROXY_CIDRS: Tuple[str, ...] = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "::1/128",
+)
+
+# Explicit opt-out spellings: trust NO proxy (forwarding headers are
+# always ignored). Useful when the app is directly exposed.
+_TRUSTED_PROXY_NONE = frozenset({"none", "off", "disabled"})
+
+
+def _parse_trusted_proxy_cidrs() -> Tuple[IPNetwork, ...]:
+    """Parse TRUSTED_PROXY_CIDRS (comma-separated CIDRs or bare IPs).
+
+    Unset/blank -> the private+loopback default above. ``none`` (or
+    ``off``/``disabled``) -> trust no proxy at all. A set value is
+    used exactly as given (no merging with the default), and any
+    malformed entry fails boot, mirroring the other parsers: a typo
+    must not silently widen or narrow proxy trust in production.
+    Bare IPs are accepted as host networks (/32 or /128); host bits
+    in a CIDR (``10.0.0.1/8``) are masked to the network address.
+    """
+    raw = os.getenv("TRUSTED_PROXY_CIDRS", "").strip()
+    if not raw:
+        return tuple(
+            ipaddress.ip_network(entry) for entry in _DEFAULT_TRUSTED_PROXY_CIDRS
+        )
+    if raw.lower() in _TRUSTED_PROXY_NONE:
+        return ()
+    networks: list[IPNetwork] = []
+    for part in raw.split(","):
+        entry = part.strip()
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError as exc:
+            raise RuntimeError(
+                "TRUSTED_PROXY_CIDRS entries must be valid CIDRs or IPs"
+            ) from exc
+    if not networks:
+        raise RuntimeError("TRUSTED_PROXY_CIDRS is set but contains no valid CIDRs")
+    # Preserve order, drop duplicates (same convention as CORS origins).
+    return tuple(dict.fromkeys(networks))
+
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     public_base_url = (
@@ -439,6 +505,7 @@ def get_settings() -> Settings:
         billing_cancel_url=os.getenv("BILLING_CANCEL_URL", "").strip() or None,
         redis_url=os.getenv("REDIS_URL", "").strip() or None,
         cors_origins=_parse_cors_origins(public_base_url),
+        trusted_proxy_cidrs=_parse_trusted_proxy_cidrs(),
     )
 
 
