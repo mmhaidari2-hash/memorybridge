@@ -141,6 +141,14 @@ def signup(payload: SignupRequest, request: Request, db: Session = Depends(get_d
 
         # External network I/O first — no open DB transaction / flush yet.
         if wants_paid:
+            if not get_settings().paid_checkout_enabled:
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "error": "paid_checkout_closed",
+                        "message": "Paid checkout is temporarily closed while billing safeguards are completed. Free signup remains open.",
+                    },
+                )
             settings = get_settings()
             price_id = (
                 settings.stripe_price_starter
@@ -250,6 +258,14 @@ def create_checkout(
     auth: AuthContext = Depends(verify_service_api_key),
 ):
     plan = get_plan_by_code(db, payload.plan_code)
+    if not get_settings().paid_checkout_enabled:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "paid_checkout_closed",
+                "message": "Paid checkout is temporarily closed while billing safeguards are completed. Existing subscriptions are unaffected.",
+            },
+        )
     if not plan.stripe_price_id or not stripe_billing.stripe_enabled():
         raise _billing_unavailable_error(
             not_configured_message=f"Plan '{plan.code}' card checkout is not configured."

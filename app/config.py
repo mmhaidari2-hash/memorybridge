@@ -86,6 +86,12 @@ class Settings:
     # compared directly (it is a shared secret from the provider
     # dashboard, not a key we issue), so it is never hashed or logged.
     rapidapi_proxy_secret: str | None
+    # Paid-checkout gate (external-auditor verdict, 10 Dec 2026):
+    # new Stripe Checkout sessions are created only when
+    # PAID_CHECKOUT_ENABLED=true. Default closed until the webhook
+    # recovery sweeper is live and the refund/dispute webhook events
+    # are subscribed; existing subscribers keep in-place plan changes.
+    paid_checkout_enabled: bool
     token_hash_pepper: bytes
     # The pepper hashes were written with before TOKEN_HASH_PEPPER was
     # set (the deterministic dev fallback). Lookups accept it as a
@@ -521,6 +527,8 @@ def get_settings() -> Settings:
         env_service_key_hashes=_parse_env_service_keys(pepper),
         admin_api_key_hash=_parse_admin_key(pepper),
         rapidapi_proxy_secret=_parse_rapidapi_proxy_secret(),
+        paid_checkout_enabled=os.getenv("PAID_CHECKOUT_ENABLED", "").strip().lower()
+        in {"1", "true", "yes"},
         token_hash_pepper=pepper,
         token_hash_pepper_legacy=_legacy_pepper(),
         rate_limit=_parse_rate_limit(),
