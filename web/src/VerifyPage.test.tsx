@@ -52,7 +52,7 @@ const RECEIPT = {
 };
 
 function verdictResponse(
-  status: "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown",
+  status: "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown" | "unverifiable",
   overrides: Record<string, unknown> = {},
 ) {
   return {
@@ -265,6 +265,17 @@ describe("VerifyPage verdicts (mocked fetch)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /stored before receipts existed/,
     );
+  });
+
+  it("unverifiable explains the receipt cannot be checked, without claiming tampering", async () => {
+    renderVerify();
+    mockResponse(200, verdictResponse("unverifiable"));
+    pasteReceipt(RECEIPT);
+    await submit();
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/Cannot check this receipt right now/),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/not proof that the memory was tampered/);
   });
 
   it("key_unknown explains the signing key version was retired", async () => {

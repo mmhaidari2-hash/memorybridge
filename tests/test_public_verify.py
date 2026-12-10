@@ -423,7 +423,11 @@ def test_public_verify_key_unset_returns_503(monkeypatch, api_client):
 # --- decrypt failure ---------------------------------------------------------
 
 
-def test_public_verify_decrypt_error_is_500_not_tampered(api_client):
+def test_public_verify_decrypt_failure_is_unverifiable_not_500(api_client):
+    # External-auditor finding (10 Dec 2026): a verdict endpoint must
+    # answer with a verdict. Undecryptable stored content returns
+    # 200 "unverifiable" — never 500, never "tampered" (tampering
+    # means readable content failed its receipt).
     stored = _store("Decrypt error target", _create_user_token())
     record_id = _record().id
     with TestingSessionLocal() as db:
@@ -432,9 +436,13 @@ def test_public_verify_decrypt_error_is_500_not_tampered(api_client):
         db.commit()
 
     resp = _public_verify(_receipt_body(record_id, stored["receipt"]))
-    assert resp.status_code == 500, resp.text
-    assert resp.json()["detail"] == "Unable to decrypt memory"
-    assert _audit_rows("memory.public_verify", "decrypt_error")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "unverifiable"
+    assert body["content_hash_match"] is False
+    assert body["signature_valid"] is False
+    _assert_no_leak(body)
+    assert _audit_rows("memory.public_verify", "unverifiable")
 
 
 # --- validation (422) --------------------------------------------------------
