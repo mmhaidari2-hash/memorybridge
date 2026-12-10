@@ -646,9 +646,26 @@ def verify_memory(
             key_version=record.key_version,
         )
     except Exception:
+        # A verdict endpoint answers with a verdict, not a 500: the
+        # stored bytes cannot be read, so the receipt cannot be
+        # checked either way. "unverifiable" is distinct from
+        # "tampered" (readable content that fails its receipt).
         db.rollback()
-        _audit(db, auth, request, action="memory.verify", outcome="decrypt_error", resource_id=record.id)
-        raise HTTPException(status_code=500, detail="Unable to decrypt memory") from None
+        _audit(db, auth, request, action="memory.verify", outcome="unverifiable", resource_id=record.id)
+        return MemoryVerifyResponse(
+            session_token=payload.session_token,
+            memory_id=record.id,
+            status="unverifiable",
+            content_hash_match=False,
+            signature_valid=False,
+            content_sha256=record.receipt_content_sha256,
+            key_id=record.receipt_key_id,
+            issued_at=(
+                receipts.format_issued_at(record.receipt_issued_at)
+                if record.receipt_issued_at is not None
+                else None
+            ),
+        )
 
     db.commit()
 
@@ -758,7 +775,9 @@ def public_verify_memory(
     it still proves the issuance-time content), ``tampered`` (the
     receipt does not check out, or the stored content no longer
     matches its own current receipt), ``no_receipt``, ``key_unknown``.
-    Only config/rate-limit/decrypt failures use error statuses. The
+    ``unverifiable`` (the stored content cannot be decrypted, so
+    the receipt cannot be checked either way — distinct from
+    tampering). Only config/rate-limit failures use error statuses. The
     response never returns memory content, tenant ids, or key
     material. Found-record verdicts are audited as
     ``memory.public_verify`` with actor_type "public"; an unknown
@@ -831,8 +850,11 @@ def public_verify_memory(
             _audit_public("no_receipt", record.id, record.tenant_id)
             return PublicVerifyResponse(memory_id=memory_id, status="no_receipt")
 
-    # 5. Decrypt the stored content. A decrypt failure is a 500, never
-    # reported as tampered.
+    # 5. Decrypt the stored content. A decrypt failure returns the
+    # structured verdict "unverifiable" (200): the stored bytes
+    # cannot be read, so the receipt cannot be checked either way.
+    # It is never reported as tampered (that means readable content
+    # failed its receipt) and never as a bare 500.
     try:
         summary = decrypt_text(
             record.encrypted_content,
@@ -842,8 +864,10 @@ def public_verify_memory(
         )
     except Exception:
         db.rollback()
-        _audit_public("decrypt_error", record.id, record.tenant_id)
-        raise HTTPException(status_code=500, detail="Unable to decrypt memory") from None
+        _audit_public("unverifiable", record.id, record.tenant_id)
+        return _echo(
+            "unverifiable", content_hash_match=False, signature_valid=False
+        )
 
     # 4 (continued). Partial stored receipt: hash check runs when a
     # stored hash exists, signature can never validate.

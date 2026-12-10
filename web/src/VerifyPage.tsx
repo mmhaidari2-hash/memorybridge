@@ -29,7 +29,7 @@ export type ReceiptFields = {
 
 type VerifyVerdict = {
   memory_id: string;
-  status: "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown";
+  status: "valid" | "superseded" | "tampered" | "no_receipt" | "key_unknown" | "unverifiable";
   content_hash_match: boolean | null;
   signature_valid: boolean | null;
   content_sha256: string | null;
@@ -498,6 +498,18 @@ function VerifyResult({
             ok={verdict.signature_valid}
           />
         </ul>
+      </div>
+    );
+  }
+  if (verdict.status === "unverifiable") {
+    return (
+      <div className="verify-result verify-result-amber" role="alert">
+        <p>
+          <strong>Cannot check this receipt right now.</strong> The stored
+          content of this memory could not be read by the server, so the
+          receipt cannot be checked either way. This is a server-side data
+          problem — it is not proof that the memory was tampered with.
+        </p>
       </div>
     );
   }
