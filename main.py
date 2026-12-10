@@ -76,7 +76,17 @@ def _background_schema_repair() -> None:
 async def lifespan(_app: FastAPI):
     # Heal drifted DBs after the server is already accepting /health.
     threading.Thread(target=_background_schema_repair, name="schema-repair", daemon=True).start()
+    # Recover Stripe webhook inbox rows stranded by restarts or failed
+    # background processing. The sweeper loop is exception-safe (it logs
+    # and retries), so starting it unconditionally is safe even while
+    # the database is briefly unavailable.
+    from app.stripe_billing import start_inbox_sweeper, stop_inbox_sweeper
+
+    start_inbox_sweeper()
     yield
+    # Stop claiming new inbox rows before draining the audit queue; a
+    # sweep already in flight finishes its current row first.
+    stop_inbox_sweeper()
     # --- FIX PR-2 (audit piece, Q2b) ---
     # Graceful shutdown drain: SIGTERM with a non-empty audit queue used
     # to kill the daemon worker mid-write and lose ~180 rows uncounted.
