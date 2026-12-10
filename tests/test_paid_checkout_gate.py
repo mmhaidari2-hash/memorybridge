@@ -67,3 +67,17 @@ def test_checkout_endpoint_closed_when_gate_off(api_client, monkeypatch):
     finally:
         monkeypatch.setenv("PAID_CHECKOUT_ENABLED", "true")
         clear_settings_cache()
+
+
+def test_billing_config_reports_the_gate(api_client, monkeypatch):
+    monkeypatch.delenv("PAID_CHECKOUT_ENABLED", raising=False)
+    clear_settings_cache()
+    try:
+        resp = client.get("/v1/billing/config")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["paid_checkout_enabled"] is False
+    finally:
+        monkeypatch.setenv("PAID_CHECKOUT_ENABLED", "true")
+        clear_settings_cache()
+    resp = client.get("/v1/billing/config")
+    assert resp.json()["paid_checkout_enabled"] is True

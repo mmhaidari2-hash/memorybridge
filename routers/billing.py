@@ -82,6 +82,7 @@ def billing_config():
         stripe_enabled=stripe_billing.stripe_enabled()
         and bool(settings.stripe_price_starter)
         and bool(settings.stripe_price_growth),
+        paid_checkout_enabled=settings.paid_checkout_enabled,
         public_plans=["free", "starter", "growth"],
         signup_enabled=True,
     )

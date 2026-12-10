@@ -1,10 +1,35 @@
 # MemoryBridge — Public Evidence Pack
 
-**Status: live. Free tier open; paid selling OPEN (live Stripe checkout
-verified 6 Dec 2026 — see §8).** **Compiled:** 7 December 2026, from the
+**Status: live. Free tier open. Paid checkout: gated — see the
+10 December 2026 auditor-round addendum below (checkout was proven
+live 6 Dec 2026, §8; it reopens only after the billing safeguards
+there are complete).** **Compiled:** 7 December 2026, from the
 test reports listed in Sources. **Live site:**
 https://memorybridge-api-production.up.railway.app/ **Repo:**
 https://github.com/mmhaidari2-hash/memorybridge
+
+## Addendum — 10 December 2026: external auditor round
+
+An external auditor reviewed the 10 Dec bundle and returned a
+serious operational-gap verdict. Every finding was re-verified
+against the code and the live service; all six were confirmed.
+Fixes and their state:
+
+| Finding | Fix | State |
+| --- | --- | --- |
+| Webhook recovery sweeper never started in production | Lifespan wiring + regression test that boots the real lifespan (PR #53) | Built, tested; production boot-log proof follows merge |
+| `charge.refunded` / `charge.dispute.created` not subscribed on the live webhook | Subscribe before the first real purchase | Owner sign-in step pending; no real purchase until done |
+| Paid checkout open without the recovery net ("keeping the gateway open is wrong") | Paid-checkout gate `PAID_CHECKOUT_ENABLED`, default closed (PR #56); site copy follows the gate flag | Built, tested |
+| `public-verify` returned HTTP 500 on decrypt failure | Structured `unverifiable` verdict, 200, on public + authed verify (PR #54) | Built, tested (corrupted-ciphertext negative tests) |
+| `TOKEN_HASH_PEPPER` unset; setting it late would break stored hashes | Dual pepper lookup + opportunistic rehash (PR #55) | Built, tested; owner sets the env value after merge |
+| Migration drift: bundle at 0014, live DB at 0013 | Fresh verified backup, then in-service migration 0014, then a live quota probe (fill to 402, delete frees quota) | In progress 10 Dec |
+| `.zip` bundle blocked line-by-line review | Round-2 bundle as plain reviewable text with a finding→fix map | After the proofs above |
+
+HMAC receipts remain symmetric (operator forgery is not excluded) —
+disclosed on the /verify page and here; key rotation/revocation
+(#47) and the audit hash chain (#49) are rebuilt after this chain.
+BSL 1.1 is unreviewed by a lawyer (owner decision, parked until
+first income); the repository is public.
 
 This document states only what MemoryBridge's tests actually proved. Every
 number below traces to a source file named in Sources. Where a claim has not
@@ -16,7 +41,7 @@ been tested, it is listed under "Not proven" instead of being promised.
 | --- | --- | --- |
 | Can I try it free? | ✅ **GO — free tier open** | Live signup verified 7 Dec 2026 |
 | Can thousands of users rely on it? | ✅ **GO on the measured evidence** | Postgres load re-run, 2 Dec 2026 (see the caveat on which code it measured) |
-| Can I buy a paid plan? | ✅ **GO — checkout proven live** | Live Stripe checkout URLs for both paid plans, 6 Dec 2026 (§8); no completed card purchase yet |
+| Can I buy a paid plan? | ⏸ **GATED — checkout proven live 6 Dec, temporarily closed 10 Dec** | Live Stripe checkout URLs for both paid plans, 6 Dec 2026 (§8); no completed card purchase yet; gate reopens after the auditor-round safeguards (addendum above) |
 | Does it remember exactly? | ✅ **Proved byte-exact** | Five-company simulation, 7 Dec 2026: 79/79 sampled recalls byte-identical (§7) |
 | Can I prove a memory wasn't changed? | ✅ **Signed receipts, publicly verifiable** | Receipts live since 6 Dec 2026; public verify + sample receipt (§6) |
 
@@ -27,7 +52,8 @@ curl -s https://memorybridge-api-production.up.railway.app/health
 # {"status":"ok"}
 
 curl -s https://memorybridge-api-production.up.railway.app/v1/billing/config
-# {"stripe_enabled":true,...}  (paid checkout is live)
+# {"stripe_enabled":true,"paid_checkout_enabled":false,...}
+# (paid_checkout_enabled is true only while card checkout is open)
 
 curl -s -o /dev/null -w '%{http_code}\n' https://memorybridge-api-production.up.railway.app/terms
 # 200
@@ -271,6 +297,8 @@ database 3 Dec 2026.
    trail, and a tenant cannot delete itself through the API.
 7. **No real `TOKEN_HASH_PEPPER` is set in production yet.** Key hashing
    currently falls back to a pepper derived from the encryption key.
+   Dual lookup (PR #55) means setting the real pepper breaks no
+   stored hash: legacy-pepper rows keep verifying and rehash on use.
 8. **Legal pages are drafts pending lawyer review** (BSL 1.1 licence,
    /terms, /privacy, /security). The site explicitly states it is NOT
    SOC 2 certified and holds no GDPR certification.
@@ -282,7 +310,8 @@ database 3 Dec 2026.
 
 Free $0/month (100 memories, 1,000 ops) · Starter $49/month (10,000
 memories, 50,000 ops) · Growth $199/month (100,000 memories, 500,000
-ops). Paid checkout is live; the free tier needs no card.
+ops). Paid checkout was proven live 6 Dec 2026 and is temporarily
+gated closed (10 Dec addendum above); the free tier needs no card.
 
 ---
 

@@ -325,13 +325,16 @@ describe("pricing copy follows stripe_enabled (PR-G)", () => {
     restoreDefaultFetch();
   });
 
-  function mockBillingConfig(stripeEnabled: boolean): void {
+  function mockBillingConfig(stripeEnabled: boolean, paidCheckoutEnabled = stripeEnabled): void {
     fetchMock.mockImplementation(async (input: unknown) => {
       if (String(input).includes("/v1/billing/config")) {
         return {
           ok: true,
           status: 200,
-          json: async () => ({ stripe_enabled: stripeEnabled }),
+          json: async () => ({
+            stripe_enabled: stripeEnabled,
+            paid_checkout_enabled: paidCheckoutEnabled,
+          }),
         } as unknown as Response;
       }
       return { ok: false, status: 404, json: async () => null } as unknown as Response;
@@ -351,6 +354,19 @@ describe("pricing copy follows stripe_enabled (PR-G)", () => {
     const dialog = screen.getByRole("dialog", { name: "Compare all features" });
     expect(within(dialog).getByText("Card checkout via Stripe (coming soon)")).toBeInTheDocument();
     expect(within(dialog).getAllByText("Soon")).toHaveLength(2);
+  });
+
+  it("gate closed: stripe on but paid_checkout_enabled=false says checkout is temporarily closed, never live", async () => {
+    mockBillingConfig(true, false);
+    const { container } = render(<App />);
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Paid checkout is temporarily closed/),
+      ).toBeInTheDocument(),
+    );
+    expect(container.textContent ?? "").not.toMatch(/Card checkout is live/);
+    const plans = screen.getByRole("listbox", { name: "Pricing plans" });
+    expect(within(plans).getAllByText("Card checkout via Stripe (coming soon)")).toHaveLength(2);
   });
 
   it("stripe_enabled=true renders no 'coming soon'/'Soon' anywhere in pricing", async () => {

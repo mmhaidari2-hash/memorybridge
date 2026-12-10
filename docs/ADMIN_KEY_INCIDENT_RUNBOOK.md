@@ -98,10 +98,13 @@ pretending they do is how a tenant gets lost for good.
   post-incident effects by direct database read (§4), not by guessing.
 - Do not rotate `TOKEN_HASH_PEPPER` as part of an admin-key incident.
   The admin hash is recomputed at each boot from the current pepper,
-  so a pepper change does not lock you out of the admin API — but it
-  invalidates every stored v2 service key in the database
-  (`app/config.py:129-134`). Pepper rotation is a separate, larger
-  operation; never bundle it into a leak response.
+  so a pepper change does not lock you out of the admin API. Stored
+  v2 service keys, user/session token hashes and recovery-code
+  hashes survive a pepper change: lookups try the current pepper,
+  then the legacy fallback pepper, and rehash on use
+  (`token_hash_peppers()` in `app/config.py`, dual lookup since
+  10 Dec 2026). Pepper rotation is still a separate operation;
+  never bundle it into a leak response.
 
 ## 1. Admin key LEAKED or suspected leaked
 
@@ -481,15 +484,15 @@ this PR merges. Exact steps:
 
 ### Why no code change was needed for this
 
-Code check (S4 piece report, main @ `0f8f32f`): the key is read from
-the environment at startup into a cached settings object
-(`app/config.py:253-265`, `@lru_cache`; `main.py:26,63` calls
-`get_settings()` at import), hashed with HMAC-SHA256 under the token
-pepper (`app/config.py:161-167`), and compared with
-`hmac.compare_digest` (`app/service_auth.py:87-88,221-235`). A Railway
-variable change redeploys the process, the fresh process reads the
-fresh value, and the admin dependency
-(`app/service_auth.py:221-235`) then passes instead of 503ing. All
+Code check (S4 piece report, main @ `0f8f32f`; symbol references
+refreshed 10 Dec 2026): the key is read from the environment at
+startup into a cached settings object (`get_settings()` in
+`app/config.py`, `@lru_cache`; `main.py` calls it at import), hashed
+with HMAC-SHA256 under the token pepper (`hash_service_api_key` in
+`app/config.py`), and compared with `hmac.compare_digest` in
+`app/service_auth.py`. A Railway variable change redeploys the
+process, the fresh process reads the fresh value, and the admin
+dependency in `app/service_auth.py` then passes instead of 503ing. All
 seven routes only need the database plus (per route) an existing,
 active tenant/key — no other variable, no Stripe, no extra service.
 The rotate endpoint works for any key whose `key_id` the operator
