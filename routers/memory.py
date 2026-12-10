@@ -12,7 +12,7 @@ from app import receipts
 from app.audit import record_audit
 from app.auth_context import AuthContext
 from app.auth_rate_limit import client_ip
-from app.billing import enforce_and_meter
+from app.billing import decrement_memory_counter, enforce_and_meter
 from app.config import get_settings
 from app.database import get_db
 from app.metrics import metrics
@@ -986,6 +986,12 @@ def delete_memory(
     auth: AuthContext = Depends(verify_service_api_key),
 ):
     rate_limiter.check(f"api:{auth.tenant_id}")
+    # Metered like every other memory op (subscription + ops quota),
+    # before session resolution — the same order recall uses, so a
+    # 404 below rolls the reservation back and burns no quota. The
+    # memory cap never blocks delete (creating_memory stays False):
+    # freeing space is always allowed while ops remain.
+    _enforce_and_meter_audited(db, auth, request, action="memory.delete")
     user = _resolve_user_for_read(
         db, auth, request, action="memory.delete", user_token=payload.user_token
     )
@@ -994,6 +1000,10 @@ def delete_memory(
     )
     record_id = record.id
     db.delete(record)
+    # Release the O(1) counter slot in the same transaction as the
+    # row delete; reaching this line means a row really is being
+    # deleted (a missing session 404s above).
+    decrement_memory_counter(db, auth.tenant_id)
     db.commit()
 
     _audit(db, auth, request, action="memory.delete", outcome="success", resource_id=record_id)
@@ -1009,6 +1019,10 @@ def list_memory_sessions(
 ):
     """List session metadata only — never returns decrypted summaries."""
     rate_limiter.check(f"api:{auth.tenant_id}")
+    # Metered like every other memory op (subscription + ops quota),
+    # before session resolution — the same order recall uses, so a
+    # 404 below rolls the reservation back and burns no quota.
+    _enforce_and_meter_audited(db, auth, request, action="memory.list")
     user = _resolve_user_for_read(
         db, auth, request, action="memory.list", user_token=payload.user_token
     )
@@ -1024,8 +1038,9 @@ def list_memory_sessions(
         .all()
     )
 
-    # No commit: read paths create nothing (P0b) — there is no
-    # auto-created user row to persist any more.
+    # Commit persists the metering increment above; the read itself
+    # still creates nothing (P0b — no auto-created user row).
+    db.commit()
     _audit(db, auth, request, action="memory.list", outcome="success", resource_id=user.id)
 
     return MemoryListResponse(

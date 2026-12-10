@@ -209,6 +209,28 @@ def _repair_table_columns(conn) -> None:
                 "tenant_subscriptions",
                 "last_stripe_event_ts INTEGER NOT NULL DEFAULT 0",
             )
+        if "memories_count" not in cols:
+            _add_col(
+                conn,
+                "tenant_subscriptions",
+                "memories_count INTEGER NOT NULL DEFAULT 0",
+            )
+            # Backfill immediately (migration 0014's definition): the
+            # DEFAULT 0 alone would leave a live database that already
+            # holds memories with counter=0 — an under-count that
+            # silently bypasses the memory quota until the next
+            # `alembic upgrade head`. When memory_records does not
+            # exist yet there is nothing to count (create_all below
+            # builds it empty), so 0 is already truthful.
+            if "memory_records" in tables:
+                conn.execute(
+                    text(
+                        "UPDATE tenant_subscriptions SET memories_count = "
+                        "(SELECT COUNT(*) FROM memory_records "
+                        "WHERE memory_records.tenant_id = "
+                        "tenant_subscriptions.tenant_id)"
+                    )
+                )
 
     if "service_api_keys" in tables:
         cols = _cols(insp, "service_api_keys")

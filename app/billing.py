@@ -8,11 +8,12 @@ from datetime import datetime
 from typing import Optional, Tuple
 
 from fastapi import HTTPException
+from sqlalchemy import case
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import MemoryRecord, Plan, Tenant, TenantSubscription, UsageCounter, utc_now
+from app.models import Plan, Tenant, TenantSubscription, UsageCounter, utc_now
 
 logger = logging.getLogger("memorybridge.billing")
 
@@ -262,16 +263,81 @@ def _get_usage_for_update(db: Session, tenant_id: str, period_key: str) -> Usage
     return locked if locked is not None else candidate
 
 
+def _read_memories_count(db: Session, tenant_id: str) -> int:
+    """The tenant's O(1) stored-memory counter (migration 0014).
+
+    A column query, not an entity load, so the value always comes
+    from the database row — never from a stale identity-mapped
+    ``TenantSubscription`` loaded earlier in the transaction. That
+    freshness is load-bearing in ``_enforce_and_meter_body``, where
+    the read must reflect every increment committed before the
+    usage-row lock was acquired.
+    """
+    value = (
+        db.query(TenantSubscription.memories_count)
+        .filter(TenantSubscription.tenant_id == tenant_id)
+        .scalar()
+    )
+    return int(value or 0)
+
+
+def _memory_quota_error(plan: Plan, memory_count: int) -> HTTPException:
+    """The memory-cap 402. One construction site so every rejection
+    path returns the identical body."""
+    return HTTPException(
+        status_code=402,
+        detail={
+            "error": "memory_quota_exceeded",
+            "message": "Stored memory quota exceeded. Reading and updating existing memories still works; upgrade your plan to store new memories.",
+            "plan_code": plan.code,
+            "memories_limit": plan.max_memories,
+            "memories_used": memory_count,
+            "upgrade": "/v1/billing/checkout",
+        },
+    )
+
+
+def decrement_memory_counter(db: Session, tenant_id: str) -> None:
+    """Release one stored-memory slot inside the caller's transaction.
+
+    Does NOT commit — the delete path calls this alongside the row
+    delete so both land (or roll back) together. The decrement is
+    floored at 0 with a CASE expression: Postgres has GREATEST but
+    SQLite does not, and one code path must serve both. Callers must
+    only invoke this when a memory row was actually deleted.
+    """
+    db.query(TenantSubscription).filter(
+        TenantSubscription.tenant_id == tenant_id
+    ).update(
+        {
+            TenantSubscription.memories_count: case(
+                (
+                    TenantSubscription.memories_count > 0,
+                    TenantSubscription.memories_count - 1,
+                ),
+                else_=0,
+            )
+        },
+        synchronize_session=False,
+    )
+    # The bulk UPDATE bypassed the identity map; expire the loaded
+    # subscription (if this session has one) so later reads in the
+    # same session see the decremented value.
+    sub = (
+        db.query(TenantSubscription)
+        .filter(TenantSubscription.tenant_id == tenant_id)
+        .first()
+    )
+    if sub is not None:
+        db.expire(sub, ["memories_count"])
+
+
 def get_billing_snapshot(db: Session, tenant_id: str) -> dict:
     sub = ensure_subscription(db, tenant_id)
     plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
     period_key = current_period_key()
     usage = _get_usage(db, tenant_id, period_key)
-    memory_count = (
-        db.query(MemoryRecord)
-        .filter(MemoryRecord.tenant_id == tenant_id)
-        .count()
-    )
+    memory_count = _read_memories_count(db, tenant_id)
     ops_remaining = max(0, plan.monthly_ops_limit - usage.ops_count)
     memories_remaining = max(0, plan.max_memories - memory_count)
     return {
@@ -298,7 +364,12 @@ def enforce_and_meter(db: Session, tenant_id: str, *, creating_memory: bool = Fa
     except Exception as exc:
         msg = str(exc).lower()
         name = type(exc).__name__.lower()
-        if "undefined" not in name and "does not exist" not in msg and "no such table" not in msg:
+        if (
+            "undefined" not in name
+            and "does not exist" not in msg
+            and "no such table" not in msg
+            and "no such column" not in msg
+        ):
             raise
         db.rollback()
         logger.warning("enforce_and_meter_schema_drift_triggering_repair err=%s", exc)
@@ -355,23 +426,47 @@ def _enforce_and_meter_body(db: Session, tenant_id: str, *, creating_memory: boo
         )
 
     if creating_memory:
-        memory_count = (
-            db.query(MemoryRecord)
-            .filter(MemoryRecord.tenant_id == tenant_id)
-            .count()
-        )
+        # O(1) counter instead of COUNT(*) over memory_records. The
+        # read happens after _get_usage_for_update above took the
+        # usage-row FOR UPDATE lock, so concurrent stores for this
+        # tenant/period serialize and the value read here includes
+        # every increment committed before the lock was acquired.
+        memory_count = _read_memories_count(db, tenant_id)
         if memory_count >= plan.max_memories:
-            raise HTTPException(
-                status_code=402,
-                detail={
-                    "error": "memory_quota_exceeded",
-                    "message": "Stored memory quota exceeded. Reading and updating existing memories still works; upgrade your plan to store new memories.",
-                    "plan_code": plan.code,
-                    "memories_limit": plan.max_memories,
-                    "memories_used": memory_count,
-                    "upgrade": "/v1/billing/checkout",
-                },
+            raise _memory_quota_error(plan, memory_count)
+        # Reserve the slot with a guarded atomic increment inside
+        # this transaction: it commits or rolls back together with
+        # the memory insert, so a failed/rejected store never moves
+        # the counter. The WHERE clause re-checks the cap at UPDATE
+        # time — the one race the usage lock cannot cover is two
+        # stores straddling a month boundary (different period rows,
+        # different locks); there the subscription row lock taken by
+        # this UPDATE serializes them and the loser matches 0 rows.
+        updated = (
+            db.query(TenantSubscription)
+            .filter(
+                TenantSubscription.tenant_id == tenant_id,
+                TenantSubscription.memories_count < plan.max_memories,
             )
+            .update(
+                {
+                    TenantSubscription.memories_count: (
+                        TenantSubscription.memories_count + 1
+                    )
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated != 1:
+            # Lost the boundary race above: re-read so the 402 body
+            # reports the count that actually filled the quota.
+            raise _memory_quota_error(
+                plan, _read_memories_count(db, tenant_id)
+            )
+        # The bulk UPDATE bypassed the identity map; expire the
+        # loaded subscription so later reads in this session see
+        # the incremented value.
+        db.expire(sub, ["memories_count"])
 
     usage.ops_count += 1
     usage.updated_at = utc_now()

@@ -426,13 +426,14 @@ def test_idempotent_replay_at_exhausted_quota_still_returns_original(api_client)
     assert len(_audit_rows("memory.store", "duplicate")) == 1
 
 
-def test_delete_and_list_are_not_metered_so_never_402(api_client):
-    """Boundary documentation: delete/list never call enforce_and_meter,
-    so they cannot 402 — at an exhausted quota they still succeed.
-    (Only store/recall/update/auth.token are metered call sites.)"""
+def test_delete_and_list_are_metered_and_402_at_quota(api_client):
+    """Boundary documentation (PR-D): list/delete are metered like
+    every other memory op, so at an exhausted ops quota they 402 —
+    with the same ops_quota_exceeded audit row a refused store
+    writes — and the refused delete removes nothing."""
     _bind_conftest_db()
     _set_free_plan_limits(ops=1000)
-    headers, tenant_id = _make_tenant_key("402-unmetered")
+    headers, tenant_id = _make_tenant_key("402-metered")
     user_token = _new_user_token(headers)
     session_token = _store_one(headers, user_token)
 
@@ -440,15 +441,24 @@ def test_delete_and_list_are_not_metered_so_never_402(api_client):
     listed = client.post(
         "/v1/memory/list", json={"user_token": user_token}, headers=headers
     )
-    assert listed.status_code == 200
-    assert listed.json()["total_count"] == 1
+    assert listed.status_code == 402
+    assert listed.json()["detail"]["error"] == "ops_quota_exceeded"
     deleted = client.post(
         "/v1/memory/delete",
         json={"user_token": user_token, "session_token": session_token},
         headers=headers,
     )
-    assert deleted.status_code == 200
-    assert deleted.json()["deleted"] is True
+    assert deleted.status_code == 402
+    assert deleted.json()["detail"]["error"] == "ops_quota_exceeded"
 
-    assert _audit_rows("memory.list", "ops_quota_exceeded") == []
-    assert _audit_rows("memory.delete", "ops_quota_exceeded") == []
+    assert len(_audit_rows("memory.list", "ops_quota_exceeded")) == 1
+    assert len(_audit_rows("memory.delete", "ops_quota_exceeded")) == 1
+    # The refused ops burned no quota and the memory survived.
+    assert _ops_used(headers) == 1000
+    _set_ops_used(tenant_id, 0)
+    recalled = client.post(
+        "/v1/memory/recall",
+        json={"user_token": user_token, "session_token": session_token},
+        headers=headers,
+    )
+    assert recalled.status_code == 200
