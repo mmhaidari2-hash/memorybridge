@@ -94,6 +94,7 @@ ENCRYPTION_KEY=<generated-base64-key>
 SERVICE_API_KEYS=<generated-service-api-key>
 ADMIN_API_KEY=<generated-admin-api-key>
 TOKEN_HASH_PEPPER=<generated-base64-pepper>
+PAID_CHECKOUT_ENABLED=true   # omit/false keeps new card checkout closed
 ```
 
 For key rotation:

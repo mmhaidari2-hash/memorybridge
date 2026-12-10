@@ -288,5 +288,9 @@ class RecoveryCompleteResponse(BaseModel):
 
 class BillingConfigResponse(BaseModel):
     stripe_enabled: bool
+    # False while the paid-checkout gate is closed (billing
+    # safeguards incomplete); the site copy follows this flag so it
+    # never claims checkout is live when the server would refuse it.
+    paid_checkout_enabled: bool = False
     public_plans: list[str]
     signup_enabled: bool

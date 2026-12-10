@@ -1845,6 +1845,7 @@ function Landing({
 }) {
   const [activePlan, setActivePlan] = useState<PlanId>("starter");
   const [stripeEnabled, setStripeEnabled] = useState(false);
+  const [paidCheckoutEnabled, setPaidCheckoutEnabled] = useState(false);
   const [sheet, setSheet] = useState<SheetKind>(initialSheet);
   const [company, setCompany] = useState("");
   const [slug, setSlug] = useState("");
@@ -1922,6 +1923,7 @@ function Landing({
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.stripe_enabled) setStripeEnabled(true);
+        if (data?.paid_checkout_enabled) setPaidCheckoutEnabled(true);
       })
       .catch(() => undefined);
     function onScroll() {
@@ -2155,9 +2157,11 @@ function Landing({
               <span className="deploy-chip" role="listitem">⬢ Self-Hosted (Docker / Railway)</span>
             </div>
             <p className="section-lead reveal">
-              {stripeEnabled
+              {paidCheckoutEnabled
                 ? "Card checkout is live. Create a tenant and pay with Stripe."
-                : "Instant provisioning on Cloud, or deploy on your own infrastructure in minutes."}
+                : stripeEnabled
+                  ? "Paid checkout is temporarily closed while billing safeguards are completed. Free signup is open."
+                  : "Instant provisioning on Cloud, or deploy on your own infrastructure in minutes."}
             </p>
             <div className="plan-grid" role="listbox" aria-label="Pricing plans">
               {PLANS.map((p) => {
@@ -2184,7 +2188,7 @@ function Landing({
                     <ul>
                       {p.features.map((feature) => (
                         <li key={feature}>
-                          {stripeEnabled && feature === CHECKOUT_FEATURE_SOON
+                          {paidCheckoutEnabled && feature === CHECKOUT_FEATURE_SOON
                             ? CHECKOUT_FEATURE_LIVE
                             : feature}
                         </li>
@@ -2632,6 +2636,7 @@ function Landing({
           <p>
             Plan: <strong>{plan.name} — {plan.price} / mo</strong>
             {!stripeEnabled && activePlan !== "free" ? " (card checkout needs Stripe keys on server)" : ""}
+            {stripeEnabled && !paidCheckoutEnabled && activePlan !== "free" ? " (paid checkout is temporarily closed; Free signup is open)" : ""}
           </p>
           {result ? (
             <div className="signup-result">
@@ -2732,10 +2737,10 @@ function Landing({
                 <tr><td>Prometheus metrics + rate limits</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr><td>Self-hosting (Docker + Postgres)</td><td className="yes">✓</td><td className="yes">✓</td><td className="yes">✓</td></tr>
                 <tr>
-                  <td>{stripeEnabled ? CHECKOUT_FEATURE_LIVE : CHECKOUT_FEATURE_SOON}</td>
+                  <td>{paidCheckoutEnabled ? CHECKOUT_FEATURE_LIVE : CHECKOUT_FEATURE_SOON}</td>
                   <td>—</td>
-                  <td>{stripeEnabled ? "Included" : "Soon"}</td>
-                  <td>{stripeEnabled ? "Included" : "Soon"}</td>
+                  <td>{paidCheckoutEnabled ? "Included" : "Soon"}</td>
+                  <td>{paidCheckoutEnabled ? "Included" : "Soon"}</td>
                 </tr>
               </tbody>
             </table>
