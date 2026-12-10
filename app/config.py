@@ -87,6 +87,11 @@ class Settings:
     # dashboard, not a key we issue), so it is never hashed or logged.
     rapidapi_proxy_secret: str | None
     token_hash_pepper: bytes
+    # The pepper hashes were written with before TOKEN_HASH_PEPPER was
+    # set (the deterministic dev fallback). Lookups accept it as a
+    # second candidate so setting the env pepper never breaks stored
+    # user/session tokens, API keys, or recovery codes.
+    token_hash_pepper_legacy: bytes
     rate_limit: RateLimitSettings
     # S3: failed-auth bucket (checked before any key hashing/lookup).
     # Env-overridable so tests can use a small limit without sleeping.
@@ -273,8 +278,11 @@ def _parse_receipt_signing_keyring() -> ReceiptSigningKeyring | None:
 # v1 = legacy plain SHA-256 (no pepper). Stored v1 hashes keep verifying
 # so existing keys do not break; new keys are issued as v2.
 # v2 = HMAC-SHA256 with the token pepper (same pepper as user/session
-# tokens). Rotating TOKEN_HASH_PEPPER invalidates v2 hashes (and token
-# hashes) — v2 keys must then be re-issued, same as tokens.
+# tokens). Setting or rotating TOKEN_HASH_PEPPER does NOT break stored
+# hashes: lookups try the current pepper first, then the legacy
+# (pre-pepper fallback) pepper, and a legacy match is opportunistically
+# rehashed to the current pepper (dual lookup, external-auditor fix,
+# 10 Dec 2026).
 API_KEY_HASH_VERSION_V1 = 1
 API_KEY_HASH_VERSION_V2 = 2
 CURRENT_API_KEY_HASH_VERSION = API_KEY_HASH_VERSION_V2
@@ -319,11 +327,24 @@ def _parse_rapidapi_proxy_secret() -> str | None:
     return raw
 
 
+def _legacy_pepper() -> bytes:
+    """The pepper in effect before TOKEN_HASH_PEPPER was ever set.
+
+    Deterministic fallback derived from ENCRYPTION material. Stored
+    hashes written while the env pepper was unset used this value;
+    dual lookup keeps accepting it (and rehashes on use) so setting
+    TOKEN_HASH_PEPPER later breaks nothing.
+    """
+    keyring = _parse_keyring()
+    material = keyring.get(keyring.active_version)
+    return hashlib.sha256(b"memorybridge-dev-pepper:" + material).digest()
+
+
 def _parse_pepper() -> bytes:
     """
     Optional HMAC pepper for credential hashing.
-    If unset, derive a deterministic non-secret fallback from ENCRYPTION material so
-    hashes remain stable in development — production should set TOKEN_HASH_PEPPER.
+    If unset, fall back to the legacy derivation so hashes remain
+    stable — production should set TOKEN_HASH_PEPPER.
     """
     raw = os.getenv("TOKEN_HASH_PEPPER", "").strip()
     if raw:
@@ -335,10 +356,21 @@ def _parse_pepper() -> bytes:
             raise RuntimeError("TOKEN_HASH_PEPPER must decode to at least 16 bytes")
         return pepper
 
-    # Dev fallback: not a substitute for a dedicated pepper in production.
-    keyring = _parse_keyring()
-    material = keyring.get(keyring.active_version)
-    return hashlib.sha256(b"memorybridge-dev-pepper:" + material).digest()
+    return _legacy_pepper()
+
+
+def token_hash_peppers() -> list[bytes]:
+    """Peppers to try for a stored-hash lookup, current first.
+
+    Deduplicated: while TOKEN_HASH_PEPPER is unset the current pepper
+    IS the legacy one, so the list has one entry and behavior is
+    unchanged.
+    """
+    settings = get_settings()
+    peppers = [settings.token_hash_pepper]
+    if settings.token_hash_pepper_legacy != settings.token_hash_pepper:
+        peppers.append(settings.token_hash_pepper_legacy)
+    return peppers
 
 
 def _parse_rate_limit() -> RateLimitSettings:
@@ -490,6 +522,7 @@ def get_settings() -> Settings:
         admin_api_key_hash=_parse_admin_key(pepper),
         rapidapi_proxy_secret=_parse_rapidapi_proxy_secret(),
         token_hash_pepper=pepper,
+        token_hash_pepper_legacy=_legacy_pepper(),
         rate_limit=_parse_rate_limit(),
         auth_fail_rate_limit=_parse_auth_fail_rate_limit(),
         default_tenant_slug=os.getenv("DEFAULT_TENANT_SLUG", "default").strip() or "default",
@@ -523,21 +556,47 @@ def hash_service_api_key_v1(key: str) -> str:
     return _hash_api_key(key)
 
 
-def verify_service_api_key_hash(key: str, stored_hash: str, stored_version: int | None) -> bool:
-    """Version-aware check for a stored DB key hash.
+def hash_service_api_key_candidates(key: str) -> list[str]:
+    """Every v2 hash a presented key may be stored under, current first.
 
-    v1 rows verify with plain SHA-256, v2 rows with the peppered HMAC.
-    An unknown version, or a hash that matches only the other version's
+    Current pepper first, then the legacy pepper (keys issued before
+    TOKEN_HASH_PEPPER was set). Used for DB lookup; the row's stored
+    version still decides which formula must match.
+    """
+    return [_hash_api_key_v2(key, pepper) for pepper in token_hash_peppers()]
+
+
+def verify_service_api_key_hash_migrating(
+    key: str, stored_hash: str, stored_version: int | None
+) -> tuple[bool, str | None]:
+    """Version-aware check, with pepper migration.
+
+    Returns ``(ok, new_hash)``. ``new_hash`` is set when the key
+    verified under the legacy pepper: the caller should store it so
+    the row migrates to the current pepper. v1 rows verify with plain
+    SHA-256; v2 rows with the current pepper, then the legacy pepper.
+    An unknown version, or a hash matching only the other version's
     formula, fails closed.
     """
     version = stored_version if stored_version is not None else API_KEY_HASH_VERSION_V1
-    if version == API_KEY_HASH_VERSION_V2:
-        expected = _hash_api_key_v2(key, get_settings().token_hash_pepper)
-    elif version == API_KEY_HASH_VERSION_V1:
-        expected = _hash_api_key(key)
-    else:
-        return False
-    return hmac.compare_digest(expected, stored_hash)
+    if version == API_KEY_HASH_VERSION_V1:
+        return hmac.compare_digest(_hash_api_key(key), stored_hash), None
+    if version != API_KEY_HASH_VERSION_V2:
+        return False, None
+    peppers = token_hash_peppers()
+    for index, pepper in enumerate(peppers):
+        if hmac.compare_digest(_hash_api_key_v2(key, pepper), stored_hash):
+            if index == 0:
+                return True, None
+            return True, _hash_api_key_v2(key, peppers[0])
+    return False, None
+
+
+def verify_service_api_key_hash(key: str, stored_hash: str, stored_version: int | None) -> bool:
+    """Version-aware check for a stored DB key hash (see the
+    migrating variant for the pepper-migration contract)."""
+    ok, _ = verify_service_api_key_hash_migrating(key, stored_hash, stored_version)
+    return ok
 
 
 def api_key_prefix(key: str) -> str:

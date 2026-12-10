@@ -58,9 +58,29 @@ def hash_recovery_code(code: str) -> str:
     return hmac.new(pepper, message, hashlib.sha256).hexdigest()
 
 
+def hash_recovery_code_candidates(code: str) -> list[str]:
+    """Every hash a presented code may be stored under, current first.
+
+    Dual pepper lookup, same contract as token hashes: codes issued
+    before TOKEN_HASH_PEPPER was set carry the legacy-pepper hash.
+    Codes are single-use, so no rehash is needed — the row is
+    consumed on a successful match.
+    """
+    from app.config import token_hash_peppers
+
+    message = _CODE_DOMAIN + normalize_recovery_code(code).encode("utf-8")
+    return [
+        hmac.new(pepper, message, hashlib.sha256).hexdigest()
+        for pepper in token_hash_peppers()
+    ]
+
+
 def verify_recovery_code(code: str, stored_hash: str) -> bool:
     """Constant-time check of a presented code against a stored hash."""
-    return hmac.compare_digest(hash_recovery_code(code), stored_hash)
+    matched = False
+    for candidate in hash_recovery_code_candidates(code):
+        matched = hmac.compare_digest(candidate, stored_hash) or matched
+    return matched
 
 
 def issue_recovery_codes(

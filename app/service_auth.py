@@ -25,7 +25,8 @@ from app.config import (
     get_settings,
     hash_service_api_key,
     hash_service_api_key_v1,
-    verify_service_api_key_hash,
+    hash_service_api_key_candidates,
+    verify_service_api_key_hash_migrating,
 )
 from app.database import get_db
 from app.models import Plan, ServiceApiKey, Tenant, utc_now
@@ -468,17 +469,22 @@ def verify_service_api_key(
     # the other version's formula is an inconsistent row and fails closed.
     v1_hash = hash_service_api_key_v1(x_memorybridge_key)
     v2_hash = hash_service_api_key(x_memorybridge_key)
+    # Dual pepper lookup: keys issued before TOKEN_HASH_PEPPER was set
+    # carry the legacy-pepper v2 hash. The row's stored version still
+    # decides which formula must match.
+    v2_candidates = hash_service_api_key_candidates(x_memorybridge_key)
 
     # 1) Durable DB-backed keys (revocable).
     db_key = (
         db.query(ServiceApiKey)
-        .filter(ServiceApiKey.key_hash.in_([v1_hash, v2_hash]))
+        .filter(ServiceApiKey.key_hash.in_([v1_hash, *v2_candidates]))
         .first()
     )
     if db_key is not None:
-        if not verify_service_api_key_hash(
+        key_ok, migrated_hash = verify_service_api_key_hash_migrating(
             x_memorybridge_key, db_key.key_hash, db_key.key_hash_version
-        ):
+        )
+        if not key_ok:
             # F1a: the row exists, so the tenant is identifiable — audit
             # the attempt (prefix only, never the presented key).
             auth_fail_limiter.record(ip)
@@ -524,6 +530,10 @@ def verify_service_api_key(
         if not _tenant_rate_limit_exempt(request):
             rate_limiter.check(supplied_hash)
         db_key.last_used_at = utc_now()
+        if migrated_hash is not None:
+            # Pepper migration: the key verified under the legacy
+            # pepper; store the current-pepper hash from now on.
+            db_key.key_hash = migrated_hash
         db.add(db_key)
         db.commit()
 
