@@ -33,7 +33,7 @@ from app.schemas import (
     PublicVerifyRequest,
     PublicVerifyResponse,
 )
-from app.security import decrypt_text, encrypt_text, hash_token
+from app.security import decrypt_text, encrypt_text, hash_token, hash_token_candidates
 from app.service_auth import verify_service_api_key
 
 router = APIRouter(tags=["Memory"])
@@ -44,6 +44,50 @@ router = APIRouter(tags=["Memory"])
 GENERIC_NOT_FOUND = "Memory session not found"
 
 
+def _rehash_user_token(db: Session, user: User, user_token: str) -> None:
+    """Migrate a legacy-pepper user-token hash to the current pepper.
+
+    No-op when the row already carries the current hash. Skips (the
+    dual lookup keeps working) if another row in the tenant already
+    holds the current hash — that cannot happen for the same token,
+    but the unique constraint must never break a read path.
+    """
+    current = hash_token(user_token)
+    if user.user_token_hash == current:
+        return
+    clash = (
+        db.query(User)
+        .filter(User.tenant_id == user.tenant_id, User.user_token_hash == current)
+        .first()
+    )
+    if clash is not None:
+        return
+    user.user_token_hash = current
+    db.add(user)
+    db.commit()
+
+
+def _rehash_session_token(db: Session, record: MemoryRecord, session_token: str) -> None:
+    """Migrate a legacy-pepper session-token hash to the current pepper."""
+    current = hash_token(session_token)
+    if record.session_token_hash == current:
+        return
+    clash = (
+        db.query(MemoryRecord)
+        .filter(
+            MemoryRecord.tenant_id == record.tenant_id,
+            MemoryRecord.user_id == record.user_id,
+            MemoryRecord.session_token_hash == current,
+        )
+        .first()
+    )
+    if clash is not None:
+        return
+    record.session_token_hash = current
+    db.add(record)
+    db.commit()
+
+
 def get_user(db: Session, tenant_id: str, user_token: str) -> User:
     """Resolve a tenant user by token hash, auto-creating on first use (upsert)."""
     token_hash = hash_token(user_token)
@@ -51,11 +95,12 @@ def get_user(db: Session, tenant_id: str, user_token: str) -> User:
         db.query(User)
         .filter(
             User.tenant_id == tenant_id,
-            User.user_token_hash == token_hash,
+            User.user_token_hash.in_(hash_token_candidates(user_token)),
         )
         .first()
     )
     if user:
+        _rehash_user_token(db, user, user_token)
         return user
 
     candidate = User(tenant_id=tenant_id, user_token_hash=token_hash)
@@ -111,12 +156,13 @@ def get_existing_user(db: Session, tenant_id: str, user_token: str) -> User:
         db.query(User)
         .filter(
             User.tenant_id == tenant_id,
-            User.user_token_hash == hash_token(user_token),
+            User.user_token_hash.in_(hash_token_candidates(user_token)),
         )
         .first()
     )
     if user is None:
         raise HTTPException(status_code=404, detail=GENERIC_NOT_FOUND)
+    _rehash_user_token(db, user, user_token)
     return user
 
 
@@ -126,12 +172,13 @@ def get_memory(db: Session, tenant_id: str, user: User, session_token: str) -> M
         .filter(
             MemoryRecord.tenant_id == tenant_id,
             MemoryRecord.user_id == user.id,
-            MemoryRecord.session_token_hash == hash_token(session_token),
+            MemoryRecord.session_token_hash.in_(hash_token_candidates(session_token)),
         )
         .first()
     )
     if not record:
         raise HTTPException(status_code=404, detail=GENERIC_NOT_FOUND)
+    _rehash_session_token(db, record, session_token)
     return record
 
 
@@ -468,7 +515,7 @@ def store_memory(
         if existing is not None:
             if (
                 existing.idempotency_fingerprint == fingerprint
-                and existing.session_token_hash == hash_token(session_token)
+                and existing.session_token_hash in hash_token_candidates(session_token)
             ):
                 return _replay_original_store(
                     db,
@@ -543,7 +590,7 @@ def store_memory(
             winner = _find_idempotent_record(db, auth.tenant_id, user.id, key_hash)
             if winner is not None and (
                 winner.idempotency_fingerprint == fingerprint
-                and winner.session_token_hash == hash_token(session_token)
+                and winner.session_token_hash in hash_token_candidates(session_token)
             ):
                 return _replay_original_store(
                     db,

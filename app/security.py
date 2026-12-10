@@ -58,6 +58,7 @@ __all__ = [
     "encrypt_text",
     "encrypt_text_with_version",
     "hash_token",
+    "hash_token_candidates",
     "hkdf_key_version",
 ]
 
@@ -66,10 +67,29 @@ _DEK_LENGTH = 32
 
 
 def hash_token(token: str) -> str:
+    """Hash for NEW token writes: always the current pepper."""
     if not token:
         raise ValueError("Token must not be empty")
     pepper = get_settings().token_hash_pepper
     return hmac.new(pepper, token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def hash_token_candidates(token: str) -> list[str]:
+    """Every hash a presented token may be stored under, current first.
+
+    Dual lookup for the pepper transition: rows written before
+    TOKEN_HASH_PEPPER was set carry the legacy-pepper hash. Lookups
+    match any candidate; a legacy match is rehashed to the current
+    pepper by the caller.
+    """
+    if not token:
+        raise ValueError("Token must not be empty")
+    from app.config import token_hash_peppers
+
+    return [
+        hmac.new(pepper, token.encode("utf-8"), hashlib.sha256).hexdigest()
+        for pepper in token_hash_peppers()
+    ]
 
 
 def _aad(tenant_id: str, user_id: str) -> bytes:

@@ -34,6 +34,7 @@ from app.config import (
     CURRENT_API_KEY_HASH_VERSION,
     api_key_prefix,
     hash_service_api_key,
+    hash_service_api_key_candidates,
     hash_service_api_key_v1,
     verify_service_api_key_hash,
 )
@@ -50,7 +51,7 @@ from app.recovery_codes import (
     LOCK_MINUTES,
     MAX_FAILED_ATTEMPTS,
     RECOVERY_DELAY,
-    hash_recovery_code,
+    hash_recovery_code_candidates,
     issue_recovery_codes,
 )
 from app.schemas import (
@@ -197,11 +198,14 @@ def _find_matching_code(
     short-circuits, so nothing about which code matched (or whether
     one did) leaks through timing.
     """
-    presented_hash = hash_recovery_code(code)
+    # Dual pepper lookup: compare every pepper candidate against
+    # every unused code, never short-circuiting.
+    presented_hashes = hash_recovery_code_candidates(code)
     match: Optional[RecoveryCode] = None
     for candidate in _unused_codes(db, api_key_id):
-        if hmac.compare_digest(presented_hash, candidate.code_hash):
-            match = candidate
+        for presented_hash in presented_hashes:
+            if hmac.compare_digest(presented_hash, candidate.code_hash):
+                match = candidate
     return match
 
 
@@ -216,10 +220,13 @@ def _verify_old_api_key(db: Session, tenant_id: str, presented: str) -> bool:
     bootstrap keys have no DB row and never verify here.
     """
     v1_hash = hash_service_api_key_v1(presented)
-    v2_hash = hash_service_api_key(presented)
     db_key = (
         db.query(ServiceApiKey)
-        .filter(ServiceApiKey.key_hash.in_([v1_hash, v2_hash]))
+        .filter(
+            ServiceApiKey.key_hash.in_(
+                [v1_hash, *hash_service_api_key_candidates(presented)]
+            )
+        )
         .first()
     )
     if db_key is None:
