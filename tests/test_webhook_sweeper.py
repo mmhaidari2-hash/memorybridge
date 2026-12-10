@@ -9,6 +9,7 @@ the double-charge guard engages) without granting entitlement, and
 """
 
 import json
+import logging
 import os
 from datetime import timedelta
 from types import SimpleNamespace
@@ -753,3 +754,25 @@ def test_sweeper_loop_starts_and_stops_cleanly():
     finally:
         stripe_billing.stop_inbox_sweeper(timeout=5)
     assert stripe_billing._sweeper_thread is None
+
+
+def test_app_lifespan_starts_and_stops_the_sweeper(caplog):
+    """Regression: the sweeper must run in production, not only in tests.
+
+    PR #45 shipped ``start_inbox_sweeper`` but nothing in the app called
+    it, so the recovery loop never ran outside tests that started it
+    directly (the deploy logs showed no ``stripe_inbox_sweeper_started``
+    even after the logging fix). Entering the app lifespan must start
+    the sweeper and log the started line; leaving must stop it.
+    """
+    stripe_billing.stop_inbox_sweeper(timeout=1)
+    assert stripe_billing._sweeper_thread is None
+    with caplog.at_level(logging.INFO, logger="memorybridge.stripe"):
+        with TestClient(app) as lifespan_client:
+            thread = stripe_billing._sweeper_thread
+            assert thread is not None and thread.is_alive()
+            assert lifespan_client.get("/health").status_code == 200
+        assert stripe_billing._sweeper_thread is None
+    messages = [record.getMessage() for record in caplog.records]
+    assert "stripe_inbox_sweeper_started" in messages
+    assert any(m.startswith("stripe_inbox_sweeper_stopped") for m in messages)
