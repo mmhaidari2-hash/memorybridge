@@ -709,14 +709,21 @@ def test_migration_0014_backfill_and_round_trip(monkeypatch, tmp_path, api_clien
         version = conn.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == _head_revision() == "0014_subscription_memory_counter"
+    # Head moves as migrations land (0015 at time of writing); the
+    # round-trip below still proves 0014 by downgrading past it.
+    assert version == _head_revision()
     columns = {
         c["name"]: c
         for c in inspect(engine).get_columns("tenant_subscriptions")
     }
     assert "memories_count" in columns
     assert columns["memories_count"]["nullable"] is False
-    assert _counters_by_tenant(engine) == {"t1": 3, "t2": 0}
+    # Migration 0015 also seeds the internal founder tenant (count 0).
+    with engine.connect() as conn:
+        founder_id = conn.execute(
+            text("SELECT id FROM tenants WHERE slug = 'mahdi-doodombeh-dogfood'")
+        ).scalar_one()
+    assert _counters_by_tenant(engine) == {"t1": 3, "t2": 0, founder_id: 0}
 
     command.downgrade(cfg, "0013_webhook_inbox_retry")
     remaining = {
@@ -724,9 +731,14 @@ def test_migration_0014_backfill_and_round_trip(monkeypatch, tmp_path, api_clien
     }
     assert "memories_count" not in remaining
 
-    # Round-trip: re-upgrade backfills from the surviving rows again.
+    # Round-trip: re-upgrade backfills from the surviving rows again
+    # (and 0015 re-seeds the founder tenant, with a fresh id).
     command.upgrade(cfg, "head")
-    assert _counters_by_tenant(engine) == {"t1": 3, "t2": 0}
+    with engine.connect() as conn:
+        founder_id = conn.execute(
+            text("SELECT id FROM tenants WHERE slug = 'mahdi-doodombeh-dogfood'")
+        ).scalar_one()
+    assert _counters_by_tenant(engine) == {"t1": 3, "t2": 0, founder_id: 0}
     engine.dispose()
 
 
