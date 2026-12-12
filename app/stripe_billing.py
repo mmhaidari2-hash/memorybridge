@@ -539,6 +539,18 @@ def apply_subscription_snapshot(
         )
         return None
 
+    # Internal (founder) tenants have no Stripe billing relationship:
+    # a snapshot must never change their plan or suspend them, even if
+    # an event somehow resolves to their subscription row.
+    tenant_row = db.query(Tenant).filter(Tenant.id == sub.tenant_id).first()
+    if tenant_row is not None and tenant_row.is_internal:
+        logger.info(
+            "stripe_snapshot_skipped_internal_tenant tenant_id=%s status=%s",
+            sub.tenant_id,
+            status,
+        )
+        return None
+
     if event_created is not None:
         created_ts = int(event_created)
         if created_ts <= int(sub.last_stripe_event_ts or 0):

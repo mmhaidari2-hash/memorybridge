@@ -258,6 +258,19 @@ def create_checkout(
     db: Session = Depends(get_db),
     auth: AuthContext = Depends(verify_service_api_key),
 ):
+    tenant = db.query(Tenant).filter(Tenant.id == auth.tenant_id).one()
+
+    # Internal (founder) tenants have no billing relationship; refuse
+    # checkout so one can never be charged by accident.
+    if tenant.is_internal:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "internal_tenant",
+                "message": "Internal tenants do not use card checkout.",
+            },
+        )
+
     plan = get_plan_by_code(db, payload.plan_code)
     if not get_settings().paid_checkout_enabled:
         raise HTTPException(
@@ -273,7 +286,6 @@ def create_checkout(
         )
 
     sub = ensure_subscription(db, auth.tenant_id)
-    tenant = db.query(Tenant).filter(Tenant.id == auth.tenant_id).one()
 
     # O-2 policy (a): a tenant with a live Stripe subscription is repriced
     # in place (modify + proration) — never sent through Checkout again, so

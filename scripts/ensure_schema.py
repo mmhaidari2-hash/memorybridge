@@ -150,6 +150,8 @@ def _repair_table_columns(conn) -> None:
         cols = _cols(insp, "tenants")
         if "status" not in cols:
             _add_col(conn, "tenants", "status VARCHAR(32) NOT NULL DEFAULT 'active'")
+        if "is_internal" not in cols:
+            _add_col(conn, "tenants", "is_internal BOOLEAN NOT NULL DEFAULT FALSE")
         if "name" not in cols:
             _add_col(conn, "tenants", "name VARCHAR(200) NOT NULL DEFAULT 'Tenant'")
         if "created_at" not in cols:

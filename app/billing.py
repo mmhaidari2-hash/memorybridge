@@ -335,6 +335,8 @@ def decrement_memory_counter(db: Session, tenant_id: str) -> None:
 def get_billing_snapshot(db: Session, tenant_id: str) -> dict:
     sub = ensure_subscription(db, tenant_id)
     plan = db.query(Plan).filter(Plan.id == sub.plan_id).one()
+    tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+    internal = bool(tenant is not None and tenant.is_internal)
     period_key = current_period_key()
     usage = _get_usage(db, tenant_id, period_key)
     memory_count = _read_memories_count(db, tenant_id)
@@ -345,16 +347,21 @@ def get_billing_snapshot(db: Session, tenant_id: str) -> dict:
         "plan_code": plan.code,
         "plan_name": plan.name,
         "status": sub.status,
+        "internal": internal,
         "monthly_price_cents": plan.monthly_price_cents,
         "currency": plan.currency,
         "period_key": period_key,
         "ops_used": usage.ops_count,
-        "ops_limit": plan.monthly_ops_limit,
-        "ops_remaining": ops_remaining,
+        # Internal tenants are uncapped: limits report as null rather
+        # than the seeded plan's numbers, which do not bind them.
+        "ops_limit": None if internal else plan.monthly_ops_limit,
+        "ops_remaining": None if internal else ops_remaining,
         "memories_used": memory_count,
-        "memories_limit": plan.max_memories,
-        "memories_remaining": memories_remaining,
-        "upgrade_required": ops_remaining == 0 or memories_remaining == 0,
+        "memories_limit": None if internal else plan.max_memories,
+        "memories_remaining": None if internal else memories_remaining,
+        "upgrade_required": (
+            False if internal else (ops_remaining == 0 or memories_remaining == 0)
+        ),
     }
 
 
@@ -397,8 +404,13 @@ def _enforce_and_meter_body(db: Session, tenant_id: str, *, creating_memory: boo
             },
         )
 
+    # Internal (founder) tenants bypass plan quota/billing enforcement
+    # entirely; metering below still counts usage for visibility. The
+    # flag is seed-only (migration), never settable via the public API.
+    internal = bool(tenant.is_internal)
+
     sub = ensure_subscription(db, tenant_id, commit=False)
-    if sub.status not in {"active", "trialing"}:
+    if not internal and sub.status not in {"active", "trialing"}:
         raise HTTPException(
             status_code=402,
             detail={
@@ -412,7 +424,7 @@ def _enforce_and_meter_body(db: Session, tenant_id: str, *, creating_memory: boo
     period_key = current_period_key()
     usage = _get_usage_for_update(db, tenant_id, period_key)
 
-    if usage.ops_count >= plan.monthly_ops_limit:
+    if not internal and usage.ops_count >= plan.monthly_ops_limit:
         raise HTTPException(
             status_code=402,
             detail={
@@ -425,7 +437,21 @@ def _enforce_and_meter_body(db: Session, tenant_id: str, *, creating_memory: boo
             },
         )
 
-    if creating_memory:
+    if creating_memory and internal:
+        # Internal tenants are not memory-capped; keep the counter
+        # accurate with an unguarded increment in this transaction.
+        db.query(TenantSubscription).filter(
+            TenantSubscription.tenant_id == tenant_id
+        ).update(
+            {
+                TenantSubscription.memories_count: (
+                    TenantSubscription.memories_count + 1
+                )
+            },
+            synchronize_session=False,
+        )
+        db.expire(sub, ["memories_count"])
+    elif creating_memory:
         # O(1) counter instead of COUNT(*) over memory_records. The
         # read happens after _get_usage_for_update above took the
         # usage-row FOR UPDATE lock, so concurrent stores for this

@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKey,
@@ -27,6 +28,11 @@ class Tenant(Base):
     name = Column(String(200), nullable=False)
     slug = Column(String(100), unique=True, nullable=False, index=True)
     status = Column(String(32), nullable=False, default="active")
+    # Internal (founder/co-founder) tenants: seeded by migration only,
+    # never settable through the public API. Internal tenants bypass
+    # plan quota/billing enforcement; encryption, receipts, audit and
+    # isolation behave exactly as for customer tenants.
+    is_internal = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at = Column(DateTime, default=utc_now, nullable=False)
     # Soft-delete timestamp. Physical DELETE is forbidden while audit rows exist.
     deleted_at = Column(DateTime, nullable=True)
@@ -285,6 +291,29 @@ class RecoveryCode(Base):
     created_at = Column(DateTime, default=utc_now, nullable=False)
 
     tenant = relationship("Tenant", back_populates="recovery_codes")
+
+
+class FounderKeyClaim(Base):
+    """One-time key-delivery claim for internal (founder) tenants.
+
+    Only the HMAC hash of the claim token is stored. A claim is
+    single-use and short-lived; claiming issues the tenant's API key
+    and recovery codes exactly once (see ``app.founder``).
+    """
+
+    __tablename__ = "founder_key_claims"
+
+    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id = Column(
+        String,
+        ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    claim_token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime, nullable=False)
+    claimed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
 
 
 class KeyRecoveryRequest(Base):

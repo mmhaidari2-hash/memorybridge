@@ -9,12 +9,14 @@ from app.billing import assign_plan, ensure_subscription, get_billing_snapshot
 from app.config import CURRENT_API_KEY_HASH_VERSION, api_key_prefix, hash_service_api_key
 from app.database import get_db
 from app.models import ServiceApiKey, Tenant, utc_now
+from app.founder import mint_claim
 from app.schemas import (
     ApiKeyCreate,
     ApiKeyCreatedResponse,
     ApiKeyResponse,
     AssignPlanRequest,
     BillingStatusResponse,
+    FounderClaimMintResponse,
     TenantCreate,
     TenantResponse,
 )
@@ -310,6 +312,45 @@ def soft_delete_tenant(
         slug=tenant.slug,
         status=tenant.status,
         deleted_at=tenant.deleted_at.isoformat() + "Z" if tenant.deleted_at else None,
+    )
+
+
+@router.post(
+    "/tenants/{tenant_id}/founder-claim",
+    response_model=FounderClaimMintResponse,
+    status_code=201,
+)
+def mint_founder_claim(
+    tenant_id: str,
+    db: Session = Depends(get_db),
+    _admin: str = Depends(verify_admin_api_key),
+):
+    """Mint a one-time key-delivery claim for an internal tenant.
+
+    The returned claim path carries the single-use token in its URL
+    fragment; the founder opens it once to receive the API key and
+    recovery codes. Only the token hash is stored.
+    """
+    tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+    if tenant is None or not tenant.is_internal or tenant.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Internal tenant not found")
+    token, claim = mint_claim(db, tenant)
+    record_audit(
+        db,
+        tenant_id=tenant.id,
+        actor_type="admin",
+        actor_id="admin",
+        action="founder.claim_minted",
+        outcome="success",
+        resource_type="founder_key_claim",
+        resource_id=claim.id,
+    )
+    db.commit()
+    return FounderClaimMintResponse(
+        tenant_id=tenant.id,
+        slug=tenant.slug,
+        claim_path=f"/founder-claim#{token}",
+        expires_at=claim.expires_at.isoformat() + "Z",
     )
 
 

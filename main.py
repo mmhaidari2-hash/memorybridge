@@ -22,7 +22,7 @@ from app.observability import RequestLoggingMiddleware
 from app.request_limits import RequestSizeLimitMiddleware
 from app.service_auth import verify_admin_api_key
 from app.validation_errors import register_validation_error_handler
-from routers import admin, auth, billing, key_recovery, memory
+from routers import admin, auth, billing, founder, key_recovery, memory
 
 # Configure logging at import. Without this, app INFO lines are
 # suppressed until scripts.ensure_schema happens to call basicConfig
@@ -83,7 +83,17 @@ async def lifespan(_app: FastAPI):
     from app.stripe_billing import start_inbox_sweeper, stop_inbox_sweeper
 
     start_inbox_sweeper()
+    # Recover Stripe webhook inbox rows stranded by restarts or failed
+    # background processing. The sweeper loop is exception-safe (it logs
+    # and retries), so starting it unconditionally is safe even while
+    # the database is briefly unavailable.
+    from app.stripe_billing import start_inbox_sweeper, stop_inbox_sweeper
+
+    start_inbox_sweeper()
     yield
+    # Stop claiming new inbox rows before draining the audit queue; a
+    # sweep already in flight finishes its current row first.
+    stop_inbox_sweeper()
     # Stop claiming new inbox rows before draining the audit queue; a
     # sweep already in flight finishes its current row first.
     stop_inbox_sweeper()
@@ -137,6 +147,9 @@ app.include_router(memory.router, prefix="/v1")
 app.include_router(billing.router, prefix="/v1")
 app.include_router(key_recovery.router, prefix="/v1")
 app.include_router(admin.router, prefix="/v1")
+# Founder key-delivery routes carry their own full paths
+# (/founder-claim page + /v1/founder/claim), so no prefix here.
+app.include_router(founder.router)
 
 
 @app.get("/health")

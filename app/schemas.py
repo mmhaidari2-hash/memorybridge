@@ -186,15 +186,18 @@ class BillingStatusResponse(BaseModel):
     plan_code: str
     plan_name: str
     status: str
+    # Internal (founder) tenants bypass quota/billing enforcement;
+    # their limits report as null (uncapped).
+    internal: bool = False
     monthly_price_cents: int
     currency: str
     period_key: str
     ops_used: int
-    ops_limit: int
-    ops_remaining: int
+    ops_limit: Optional[int]
+    ops_remaining: Optional[int]
     memories_used: int
-    memories_limit: int
-    memories_remaining: int
+    memories_limit: Optional[int]
+    memories_remaining: Optional[int]
     upgrade_required: bool
 
 
@@ -267,6 +270,25 @@ class RecoveryCancelRequest(BaseModel):
     # A recovery code proving ownership; alternative to the old API key
     # (Piece B decides which auth path was used).
     code: Optional[str] = None
+
+
+class FounderClaimMintResponse(BaseModel):
+    tenant_id: str
+    slug: str
+    claim_path: str
+    expires_at: str
+
+
+class FounderClaimRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+
+
+class FounderClaimResponse(BaseModel):
+    tenant_id: str
+    slug: str
+    api_key: str
+    key_id: str
+    recovery_codes: list[str]
 
 
 class RecoveryStatusResponse(BaseModel):
