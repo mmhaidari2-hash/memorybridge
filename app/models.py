@@ -383,3 +383,32 @@ class StripeWebhookInbox(Base):
     last_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now, nullable=True)
+
+
+class ArchiveSession(Base):
+    __tablename__ = "archive_sessions"
+    id = Column(String, primary_key=True)  # public session id shown on card
+    tenant_id = Column(String, ForeignKey("tenants.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False, default="Archived conversation")
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    closed_at = Column(DateTime, nullable=True)
+
+
+class ArchiveTurn(Base):
+    __tablename__ = "archive_turns"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(String, ForeignKey("archive_sessions.id"), nullable=False, index=True)
+    seq = Column(Integer, nullable=False)
+    role = Column(String(20), nullable=False)
+    text = Column(Text, nullable=False)  # full turn text, never summary
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+
+
+class ArchivePhoto(Base):
+    __tablename__ = "archive_photos"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(String, ForeignKey("archive_sessions.id"), nullable=False, index=True)
+    filename = Column(String(200), nullable=False)
+    content_type = Column(String(100), nullable=False, default="image/jpeg")
+    data_b64 = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
