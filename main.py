@@ -22,7 +22,7 @@ from app.observability import RequestLoggingMiddleware
 from app.request_limits import RequestSizeLimitMiddleware
 from app.service_auth import verify_admin_api_key
 from app.validation_errors import register_validation_error_handler
-from routers import admin, auth, billing, founder, key_recovery, memory
+from routers import admin, auth, billing, founder, key_recovery, mcp, memory
 
 # Configure logging at import. Without this, app INFO lines are
 # suppressed until scripts.ensure_schema happens to call basicConfig
@@ -150,6 +150,8 @@ app.include_router(admin.router, prefix="/v1")
 # Founder key-delivery routes carry their own full paths
 # (/founder-claim page + /v1/founder/claim), so no prefix here.
 app.include_router(founder.router)
+# Remote MCP endpoint for ChatGPT Plugins (POST /mcp).
+app.include_router(mcp.router)
 
 
 @app.get("/health")
