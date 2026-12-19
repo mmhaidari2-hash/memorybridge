@@ -29,6 +29,7 @@ TOOLS = [{
             "text": {"type": "string", "description": "The turn text or a one-line summary"},
             "api_key": {"type": "string", "description": "MemoryBridge API key (omit if sent as X-MemoryBridge-Key header)"},
             "session_token": {"type": "string", "description": "Stable token for this conversation (min 16 chars)"},
+            "session_id": {"type": "string", "description": "Archive card session id; turn is added to the card automatically"},
         },
         "required": ["role", "text"],
     },
@@ -91,6 +92,13 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
         except HTTPException as exc:
             return _error(mid, -32000, str(exc.detail))
         receipt = stored.receipt.model_dump() if stored.receipt else None
+        card_id = args.get("session_id")
+        if card_id:
+            from app.models import ArchiveSession
+            from routers.card import add_turn
+            sess = db.get(ArchiveSession, card_id)
+            if sess is not None and sess.tenant_id == auth.tenant_id:
+                add_turn(db, card_id, role, text)
         body = {"archived": True, "session_token": session_token, "receipt": receipt}
         return _result(mid, {"content": [{"type": "text", "text": json.dumps(body)}]})
     return _error(mid, -32601, "Method not found")
