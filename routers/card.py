@@ -119,3 +119,46 @@ def card_photo(session_id: str, photo_id: int, db: Session = Depends(get_db)):
     if p is None or p.session_id != session_id:
         raise HTTPException(404, "photo not found")
     return Response(base64.b64decode(p.data_b64), media_type=p.content_type)
+
+
+IMPORT_PAGE = """<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MemoryBridge — بایگانی گفتگو</title>
+<body style="font-family:sans-serif;max-width:640px;margin:24px auto;padding:16px">
+<h1>بایگانی گفتگو</h1>
+<p>متن گفتگو را از هر چتی کپی و اینجا بچسبان. عکس داری انتخاب کن. یک دکمه بزن؛ کارت با رسید ساخته می‌شود. ثبت‌نام و کلید لازم نیست.</p>
+<textarea id="txt" rows="12" style="width:100%" placeholder="من: سلام&#10;ChatGPT: سلام!"></textarea><br><br>
+<input id="photo" type="file" accept="image/*"><br><br>
+<button id="go" style="font-size:22px;padding:14px 28px">بایگانی کن</button>
+<p id="out"></p>
+<script>
+async function key(){let k=localStorage.getItem("mb_key");if(k)return k;
+ const u=Math.random().toString(36).slice(2,10);
+ const r=await fetch("/v1/billing/signup",{method:"POST",headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({email:"guest-"+u+"@memorybridge.local",company_name:"Guest",slug:"guest-"+u})});
+ if(!r.ok)throw new Error("signup "+r.status);
+ const j=await r.json();k=j.api_key||j.key;localStorage.setItem("mb_key",k);return k;}
+function parse(t){const turns=[];let role="user",buf=[];
+ for(const line of t.split("\\n")){const m=line.match(/^(you|user|me|chatgpt|claude|ai|assistant|من|تو)\\s*[:：]\\s*(.*)$/i);
+  if(m){if(buf.join(" ").trim())turns.push({role,text:buf.join("\\n").trim()});
+   role=/you|user|me|من/i.test(m[1])?"user":"ai";buf=[m[2]];}else buf.push(line);}
+ if(buf.join(" ").trim())turns.push({role,text:buf.join("\\n").trim()});return turns;}
+async function call(p,body,k){const r=await fetch(p,{method:"POST",
+ headers:{"Content-Type":"application/json","X-MemoryBridge-Key":k},body:JSON.stringify(body)});
+ if(!r.ok)throw new Error(p+" "+r.status);return r.json();}
+go.onclick=async()=>{try{out.textContent="در حال بایگانی…";const k=await key();
+ const s=await call("/v1/archive/session",{title:"Imported conversation"},k);
+ for(const t of parse(txt.value))await call("/v1/archive/"+s.session_id+"/turn",t,k);
+ const f=photo.files[0];if(f){const b=new Uint8Array(await f.arrayBuffer());let bin="";
+  for(let i=0;i<b.length;i+=8192)bin+=String.fromCharCode(...b.subarray(i,i+8192));
+  await call("/v1/archive/"+s.session_id+"/photo",
+   {filename:f.name,content_type:f.type||"image/jpeg",data_b64:btoa(bin)},k);}
+ const c=await call("/v1/archive/"+s.session_id+"/close",{},k);
+ out.innerHTML='✅ ساخته شد: <a href="/card/'+s.session_id+'">کارت بایگانی</a> ('+c.turns+' نوبت)';
+ }catch(e){out.textContent="⚠ "+e.message;}};
+</script></body></html>"""
+
+
+@router.get("/import", response_class=HTMLResponse)
+def import_page():
+    return HTMLResponse(IMPORT_PAGE)
