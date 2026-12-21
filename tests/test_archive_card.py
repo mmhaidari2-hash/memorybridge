@@ -51,3 +51,21 @@ def test_card_real_size_photo_upload(api_client):
     assert p.status_code == 200, p.text
     img = client.get(f"/card/{sid}/photo/{p.json()['photo_id']}")
     assert img.status_code == 200 and img.content == photo
+
+
+def test_mcp_unknown_session_errors_never_silent_archive(api_client):
+    """Regression: unknown/mismatched session must error, not archived:true."""
+    r = client.post("/v1/billing/signup", json={
+        "company_name": "Sess Co", "slug": "sess-co",
+        "email": "a@sess.co", "plan_code": "free"})
+    assert r.status_code == 201, r.text
+    h = {"X-MemoryBridge-Key": r.json()["api_key"]}
+    m = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "archive_turn",
+                   "arguments": {"role": "user", "text": "نباید ساکت ذخیره شود",
+                                 "session_id": "mb-session-doesnotexist"}}}, headers=h)
+    assert m.status_code == 200, m.text
+    body = m.json()
+    assert "error" in body, body
+    assert "NOT archived" in body["error"]["message"]
+    assert client.get("/card/mb-session-doesnotexist").status_code == 404

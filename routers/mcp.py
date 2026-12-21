@@ -78,6 +78,14 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
             x_rapidapi_subscription=None, db=db)
         except HTTPException as exc:
             return _error(mid, -32001, f"Authentication failed: {exc.detail}")
+        card_id = args.get("session_id")
+        if card_id:
+            from app.models import ArchiveSession
+            sess = db.get(ArchiveSession, card_id)
+            if sess is None or sess.tenant_id != auth.tenant_id:
+                return _error(mid, -32002,
+                    "Archive session not found for this API key; turn was NOT archived. "
+                    "Open a session first via POST /v1/archive/session with the same key.")
         session_token = args.get("session_token") or ("mcp-" + secrets.token_hex(12))
         if len(session_token) < 16:
             session_token = (session_token + "-" + secrets.token_hex(8))[:64]
@@ -92,13 +100,11 @@ async def mcp_endpoint(request: Request, db: Session = Depends(get_db)):
         except HTTPException as exc:
             return _error(mid, -32000, str(exc.detail))
         receipt = stored.receipt.model_dump() if stored.receipt else None
-        card_id = args.get("session_id")
-        if card_id:
-            from app.models import ArchiveSession
-            from routers.card import add_turn
-            sess = db.get(ArchiveSession, card_id)
-            if sess is not None and sess.tenant_id == auth.tenant_id:
-                add_turn(db, card_id, role, text)
         body = {"archived": True, "session_token": session_token, "receipt": receipt}
+        if card_id:
+            from routers.card import add_turn
+            turn = add_turn(db, card_id, role, text)
+            body["session_id"] = card_id
+            body["seq"] = getattr(turn, "seq", None)
         return _result(mid, {"content": [{"type": "text", "text": json.dumps(body)}]})
     return _error(mid, -32601, "Method not found")
